@@ -69,7 +69,7 @@
   <h1>Main Line UP &mdash; Delay Forecast</h1>
   <p>Colombo Fort &rarr; Rambukkana &middot; <span id="modelinfo">loading model&hellip;</span></p>
   </div>
-  <div class="who"><span id="whoami"></span><button id="logout" type="button">Sign out</button></div>
+  <div class="who"><span id="whoami"></span><form method="post" action="/logout" style="margin:0"><button id="logout" type="submit">Sign out</button></form></div>
 </header>
 
 <div class="wrap">
@@ -114,6 +114,6 @@
   no measurable delay propagation between services was found on this corridor.
 </footer>
 
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=2"></script>
 </body>
 </html>

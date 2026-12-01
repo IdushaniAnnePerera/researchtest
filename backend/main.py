@@ -46,7 +46,10 @@ async def require_login(request: Request, call_next):
         if user is None:
             return JSONResponse({"detail": "not signed in"}, status_code=401)
         request.state.user = user
-    return await call_next(request)
+    response = await call_next(request)
+    if path.startswith("/static/") and path.endswith((".js", ".html", ".css")):
+        response.headers["Cache-Control"] = "no-cache"   # always revalidate
+    return response
 
 try:
     engine = Engine(BUNDLE)
@@ -98,9 +101,20 @@ def login(body: LoginIn, request: Request, response: Response):
 
 
 @app.post("/api/auth/logout")
-def logout(response: Response):
-    response.delete_cookie(auth.COOKIE, path="/")
+def logout(request: Request, response: Response):
+    auth.revoke(request.cookies.get(auth.COOKIE))
+    response.delete_cookie(auth.COOKIE, path="/", httponly=True, samesite="lax")
     return {"ok": True}
+
+
+@app.post("/logout")
+def logout_form(request: Request):
+    """Plain form POST from the dashboard's Sign out button — works without JS."""
+    auth.revoke(request.cookies.get(auth.COOKIE))
+    resp = RedirectResponse("/login", status_code=303)
+    resp.delete_cookie(auth.COOKIE, path="/", httponly=True, samesite="lax")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.get("/api/auth/me")
@@ -167,4 +181,5 @@ if FRONTEND.exists():
     def login_page(request: Request):
         if _signed_in(request):
             return RedirectResponse("/", status_code=303)
-        return FileResponse(FRONTEND / "login.html")
+        return FileResponse(FRONTEND / "login.html",
+                            headers={"Cache-Control": "no-store"})
