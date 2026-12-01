@@ -236,7 +236,3 @@ async function run() {
 /* ---------------------------------------------------------------- session */
 api("/api/auth/me").then((m) => { $("whoami").textContent = `Signed in as ${m.user}`; })
   .catch(() => {});
-$("logout").addEventListener("click", async () => {
-  await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-  location.replace("/login");
-});

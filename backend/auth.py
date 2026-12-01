@@ -32,6 +32,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 USERS_FILE = Path(os.environ.get("SLRGAT_USERS", HERE / "users.json"))
 SECRET_FILE = HERE / ".secret"
+REVOKED_FILE = HERE / "revoked.json"     # signed-out sessions, until they expire
 
 COOKIE = "slrgat_session"
 SESSION_TTL = 8 * 3600              # normal sign-in: one working shift
@@ -146,7 +147,8 @@ def _unb64(s: str) -> bytes:
 
 
 def make_token(username: str, ttl: int) -> str:
-    payload = f"{username.strip().lower()}|{int(time.time()) + ttl}".encode()
+    nonce = secrets.token_hex(8)
+    payload = f"{username.strip().lower()}|{int(time.time()) + ttl}|{nonce}".encode()
     sig = hmac.new(SECRET, payload, hashlib.sha256).digest()
     return f"{_b64(payload)}.{_b64(sig)}"
 
@@ -164,12 +166,36 @@ def read_token(token: str | None) -> str | None:
     if not hmac.compare_digest(sig, good):
         return None
     try:
-        user, exp = payload.decode().rsplit("|", 1)
+        user, exp, nonce = payload.decode().rsplit("|", 2)
         if int(exp) < time.time():
             return None
     except ValueError:
         return None
+    if nonce in _load_revoked():
+        return None
     return user if user in _load() else None
+
+
+def _load_revoked() -> dict[str, int]:
+    try:
+        return json.loads(REVOKED_FILE.read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def revoke(token: str | None) -> None:
+    """Invalidate one session server-side so a copied cookie stops working too."""
+    if not token or "." not in token:
+        return
+    try:
+        _, exp, nonce = _unb64(token.split(".", 1)[0]).decode().rsplit("|", 2)
+    except (ValueError, TypeError):
+        return
+    with _lock:
+        now = time.time()
+        rev = {n: e for n, e in _load_revoked().items() if e > now}  # prune
+        rev[nonce] = int(exp)
+        REVOKED_FILE.write_text(json.dumps(rev))
 
 
 # ---------------------------------------------------------------------- CLI

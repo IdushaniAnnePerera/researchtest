@@ -8,3 +8,4 @@ node_modules/
 # login
 backend/users.json
 backend/.secret
+backend/revoked.json
