@@ -10,6 +10,7 @@ async function api(path, body) {
         body: JSON.stringify(body) }
     : {};
   const r = await fetch(path, opt);
+  if (r.status === 401) { location.replace("/login"); throw new Error("not signed in"); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.detail || `${r.status} ${r.statusText}`);
   return j;
@@ -231,3 +232,11 @@ async function run() {
   $("tab-replay").onclick = () => setMode("replay");
   setMode("manual");
 })();
+
+/* ---------------------------------------------------------------- session */
+api("/api/auth/me").then((m) => { $("whoami").textContent = `Signed in as ${m.user}`; })
+  .catch(() => {});
+$("logout").addEventListener("click", async () => {
+  await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+  location.replace("/login");
+});
