@@ -65,6 +65,31 @@ signed in") keyed by `SLRGAT_SECRET` or an auto-generated `backend/.secret`.
 Five failed attempts lock that username for five minutes. Both files are
 git-ignored.
 
+### Dashboard pages
+
+After sign-in the dashboard has a collapsible sidebar with five pages:
+
+- **Summary** — total trains, on time / delayed / critical, average predicted
+  delay, trains running now, and every train's predicted arrival delay (± the
+  measured error) at its terminus.
+- **Trains** — one big card per service for the chosen day (photo, number,
+  slow / semi-express / express, scheduled start and end station and time).
+  Trains running or departing within the hour at the current time start
+  selected (red); click to select / deselect. Selected trains get a full
+  forecast chart, the actual delays, and a *What-if* re-forecast.
+- **Map** — schematic line from Colombo Fort to Rambukkana with each train's
+  expected position at the current time.
+- **Insights** — forecast punctuality vs. the 30-day average, delay-minutes,
+  punctuality trend, delay hotspots between adjacent stations, delay by
+  service type, forecast error by distance, per-service reliability.
+- **Settings** — on-time / critical thresholds, start page, change password,
+  model details, photo credits.
+
+The clock follows real time (LIVE); type a time to pin it, or open
+`/?t=17:05` for a demo. All services in the data run 14:50–19:30.
+Per-day forecasts come from one rollout (`GET /api/day?date=`), seeding every
+train with its own first three observed stops.
+
 Login photo: [M7 class](https://commons.wikimedia.org/wiki/File:M7_class.jpg)
 by Hafiz Issadeen, CC BY 2.0 (credited on the page).
 
@@ -107,6 +132,10 @@ app can be run before the real model is in place.
 | `GET /api/services?date=YYYY-MM-DD` | services running that day |
 | `POST /api/forecast` | `{train_id, date, seeds[], others_on_time}` → Manual |
 | `POST /api/replay` | `{train_id, date}` → forecast, actual, MAE, skill |
+| `GET /api/day?date=YYYY-MM-DD` | every service that day, forecast in one rollout |
+| `GET /api/route` | stations in line order with typical running time |
+| `GET /api/history` | per-run actual outcomes, delay hotspots, error band |
+| `POST /api/auth/password` | `{current, new}` → change own password |
 
 ```bash
 curl -X POST localhost:8000/api/forecast -H 'Content-Type: application/json' \
@@ -176,9 +205,9 @@ backend/
   auth.py        users, password hashing, signed session cookies
 frontend/
   login.html     sign-in page (first page)
-  img/train.jpg  login background photo
-  index.html     dashboard
-  app.js         inline SVG chart, no dependencies
+  img/           login photo + one photo per train type
+  index.html     dashboard shell (sidebar + 5 pages)
+  app.js         dashboard logic, inline SVG charts, no dependencies
 bundle/          ← replace with 09_deploy/
 ```
 

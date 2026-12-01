@@ -86,6 +86,13 @@ def _save(users: dict[str, str]) -> None:
     USERS_FILE.write_text(json.dumps(users, indent=2))
 
 
+def set_password(username: str, password: str) -> None:
+    with _lock:
+        users = _load()
+        users[username.strip().lower()] = _hash(password)
+        _save(users)
+
+
 def ensure_default_user() -> None:
     if USERS_FILE.exists():
         return

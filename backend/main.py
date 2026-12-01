@@ -117,6 +117,21 @@ def logout_form(request: Request):
     return resp
 
 
+class PasswordIn(BaseModel):
+    current: str = Field(..., min_length=1, max_length=256)
+    new: str = Field(..., min_length=8, max_length=256)
+
+
+@app.post("/api/auth/password")
+def change_password(body: PasswordIn, request: Request):
+    user = request.state.user
+    ip = request.client.host if request.client else "?"
+    if not auth.authenticate(user, body.current, ip):
+        raise HTTPException(403, "Current password is incorrect.")
+    auth.set_password(user, body.new)
+    return {"ok": True}
+
+
 @app.get("/api/auth/me")
 def me(request: Request):
     return {"user": request.state.user}
@@ -140,6 +155,24 @@ def services(date: str = Query(..., description="YYYY-MM-DD")):
     if not out:
         raise HTTPException(404, f"no services found for {date}")
     return out
+
+
+@app.get("/api/day")
+def day(date: str = Query(..., description="YYYY-MM-DD")):
+    try:
+        return _engine().day(date)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc))
+
+
+@app.get("/api/route")
+def route():
+    return _engine().route()
+
+
+@app.get("/api/history")
+def history():
+    return _engine().history()
 
 
 @app.post("/api/forecast")
