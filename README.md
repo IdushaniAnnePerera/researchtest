@@ -45,6 +45,29 @@ Open <http://127.0.0.1:8000>.
 
 The bundle path can be overridden with `SLRGAT_BUNDLE=/path/to/09_deploy`.
 
+### Signing in
+
+The first page is a login screen (`/login`); the dashboard and every `/api`
+route require a session. On first start an account is created:
+**`admin` / `railway123`** — or set `SLRGAT_ADMIN_USER` and
+`SLRGAT_ADMIN_PASSWORD` before the first run. Manage accounts from `backend/`:
+
+```bash
+python auth.py add <username>      # prompts for password (min 8 chars)
+python auth.py passwd <username>
+python auth.py remove <username>
+python auth.py list
+```
+
+Passwords are stored as salted PBKDF2-SHA256 hashes in `backend/users.json`;
+sessions are HMAC-signed HttpOnly cookies (8 h, or 30 days with "Keep me
+signed in") keyed by `SLRGAT_SECRET` or an auto-generated `backend/.secret`.
+Five failed attempts lock that username for five minutes. Both files are
+git-ignored.
+
+Login photo: [M7 class](https://commons.wikimedia.org/wiki/File:M7_class.jpg)
+by Hafiz Issadeen, CC BY 2.0 (credited on the page).
+
 ### Running from Colab
 
 ```python
@@ -150,8 +173,11 @@ backend/
   model_def.py   GNN + Head, ported verbatim from NB06 Cell 3
   engine.py      bundle loading, graph build, causal rollout
   main.py        FastAPI
+  auth.py        users, password hashing, signed session cookies
 frontend/
-  index.html     single page
+  login.html     sign-in page (first page)
+  img/train.jpg  login background photo
+  index.html     dashboard
   app.js         inline SVG chart, no dependencies
 bundle/          ← replace with 09_deploy/
 ```
