@@ -16,6 +16,7 @@ Endpoints
     POST /api/timetable                 add a train
     PUT  /api/timetable/{id}            change stops/times (scope day|permanent)
     POST /api/timetable/{id}/reset      back to the recorded timetable
+    POST /api/timetable/reset-all       every recorded train back to its recorded timetable
     DELETE /api/timetable/{id}          remove an added train
     POST /api/timetable/draft           suggested times for a stop pattern
     POST /api/auth/login                {username, password, remember}
@@ -293,6 +294,12 @@ def timetable_edit(tid: str, body: TrainEditIn):
         data["stops"] = [s.model_dump() for s in body.stops]
     o.update_train(tid, data, body.date)
     return o.live(body.date)
+
+
+@app.post("/api/timetable/reset-all")
+def timetable_reset_all(body: DateIn):
+    _ops().reset_all(body.date)
+    return ops.live(body.date)
 
 
 @app.post("/api/timetable/{tid}/reset")
