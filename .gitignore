@@ -9,3 +9,6 @@ node_modules/
 backend/users.json
 backend/.secret
 backend/revoked.json
+
+# live operations state (timetable edits, reported delays)
+backend/state/

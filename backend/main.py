@@ -8,6 +8,16 @@ Endpoints
     GET  /api/services?date=YYYY-MM-DD  services running that day
     POST /api/forecast                  {train_id, date, seeds[]}  -> Manual
     POST /api/replay                    {train_id, date}           -> Replay
+    GET  /api/live?date=YYYY-MM-DD      the day's plan, reported delays, forecasts
+    POST /api/live/delays               {date, train_id, delays[3]}
+    POST /api/live/run                  {date, train_id, run}  runs / not today
+    POST /api/live/clear                {date}  wipe the day's reported delays
+    GET  /api/timetable                 every service's timetable
+    POST /api/timetable                 add a train
+    PUT  /api/timetable/{id}            change stops/times (scope day|permanent)
+    POST /api/timetable/{id}/reset      back to the recorded timetable
+    DELETE /api/timetable/{id}          remove an added train
+    POST /api/timetable/draft           suggested times for a stop pattern
     POST /api/auth/login                {username, password, remember}
     POST /api/auth/logout
     GET  /api/auth/me
@@ -27,6 +37,7 @@ from pydantic import BaseModel, Field
 
 import auth
 from engine import Engine
+from ops import Ops, OpsError
 
 ROOT = Path(__file__).resolve().parent.parent
 BUNDLE = Path(os.environ.get("SLRGAT_BUNDLE", ROOT / "bundle"))
@@ -51,11 +62,14 @@ async def require_login(request: Request, call_next):
         response.headers["Cache-Control"] = "no-cache"   # always revalidate
     return response
 
+STATE = Path(os.environ.get("SLRGAT_STATE", Path(__file__).resolve().parent / "state"))
+
 try:
     engine = Engine(BUNDLE)
+    ops = Ops(engine, STATE)
     LOAD_ERROR = None
 except Exception as exc:                      # surfaced at /api/info
-    engine, LOAD_ERROR = None, str(exc)
+    engine, ops, LOAD_ERROR = None, None, str(exc)
 
 
 def _engine():
@@ -173,6 +187,124 @@ def route():
 @app.get("/api/history")
 def history():
     return _engine().history()
+
+
+# ------------------------------------------------------------ live operations
+def _ops():
+    _engine()
+    return ops
+
+
+@app.exception_handler(OpsError)
+def _ops_error(request: Request, exc: OpsError):
+    return JSONResponse({"detail": str(exc)}, status_code=422)
+
+
+class DelaysIn(BaseModel):
+    date: str
+    train_id: str
+    delays: list[float | None] = Field(..., max_length=3)
+
+
+class RunIn(BaseModel):
+    date: str
+    train_id: str
+    run: bool
+
+
+class DateIn(BaseModel):
+    date: str
+
+
+class StopIn(BaseModel):
+    seq: int
+    arr: str
+    dep: str
+
+
+class TrainIn(BaseModel):
+    date: str
+    train_no: str = Field(..., max_length=10)
+    type: str
+    days: list[int] = []
+    today_only: bool = False
+    stops: list[StopIn]
+
+
+class TrainEditIn(BaseModel):
+    date: str
+    scope: str = Field("permanent", pattern="^(day|permanent)$")
+    type: str | None = None
+    days: list[int] | None = None
+    stops: list[StopIn] | None = None
+
+
+class DraftIn(BaseModel):
+    type: str
+    dep: str
+    seqs: list[int] = Field(..., max_length=38)
+
+
+@app.get("/api/live")
+def live(date: str = Query(..., description="YYYY-MM-DD")):
+    return _ops().live(date)
+
+
+@app.post("/api/live/delays")
+def live_delays(body: DelaysIn):
+    _ops().set_delays(body.train_id, body.date, body.delays)
+    return ops.live(body.date)
+
+
+@app.post("/api/live/run")
+def live_run(body: RunIn):
+    _ops().set_run(body.train_id, body.date, body.run)
+    return ops.live(body.date)
+
+
+@app.post("/api/live/clear")
+def live_clear(body: DateIn):
+    _ops().clear_delays(body.date)
+    return ops.live(body.date)
+
+
+@app.get("/api/timetable")
+def timetable():
+    return _ops().timetable()
+
+
+@app.post("/api/timetable/draft")
+def timetable_draft(body: DraftIn):
+    return _ops().draft(body.type, body.dep, body.seqs)
+
+
+@app.post("/api/timetable")
+def timetable_add(body: TrainIn):
+    o = _ops()
+    o.add_train(dict(body.model_dump(), stops=[s.model_dump() for s in body.stops]), body.date)
+    return o.live(body.date)
+
+
+@app.put("/api/timetable/{tid}")
+def timetable_edit(tid: str, body: TrainEditIn):
+    o = _ops()
+    data = body.model_dump(exclude_none=True)
+    if body.stops is not None:
+        data["stops"] = [s.model_dump() for s in body.stops]
+    o.update_train(tid, data, body.date)
+    return o.live(body.date)
+
+
+@app.post("/api/timetable/{tid}/reset")
+def timetable_reset(tid: str, body: DateIn):
+    _ops().reset_train(tid, body.date)
+    return ops.live(body.date)
+
+
+@app.delete("/api/timetable/{tid}")
+def timetable_delete(tid: str, date: str = Query(...)):
+    _ops().delete_train(tid)
+    return ops.live(date)
 
 
 @app.post("/api/forecast")

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SLR-GAT — Operations Dashboard</title>
+<title>SLR-GAT Operations</title>
 <style>
   :root{
     --bg:#060b1a; --bg2:#0a1430; --panel:#0d1733; --panel2:#111e42;
@@ -218,9 +218,78 @@
   dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0;font-size:13px}
   dt{color:var(--muted)}
 
+  /* ---------------- live ops ---------------- */
+  .clockbtn{cursor:pointer;gap:10px;text-decoration:none}
+  .clockbtn .t{font-size:17px;font-weight:800;letter-spacing:.02em}
+  .live.demo{color:#fff;border-color:rgba(42,75,176,.8);background:rgba(42,75,176,.35)}
+  .live.demo i{background:#8fb0ff}
+  .tbox.off{opacity:.55}
+  .tbox .flag{position:absolute;right:44px;top:12px;z-index:1;padding:2px 8px;border-radius:999px;font-size:10.5px;
+    font-weight:800;letter-spacing:.05em;text-transform:uppercase;background:#0b1020;color:#fff}
+  .tbox .pred .await{font-weight:700;opacity:.75}
+  .chip.none{background:rgba(255,255,255,.08);color:var(--muted)}
+  .report{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;padding:14px;margin-bottom:14px;
+    border-radius:12px;background:rgba(226,35,63,.07);border:1px solid rgba(226,35,63,.28)}
+  .report h4{flex-basis:100%;margin:0 0 2px;font-size:13px}
+  .report label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--ink2)}
+  .report label small{color:var(--muted);font-size:11px}
+  .dhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+  .dhead .tno{font-size:22px}
+  .dhead .grow{flex:1}
+  .days{display:inline-flex;gap:3px}
+  .days button{all:unset;cursor:pointer;width:24px;height:24px;border-radius:7px;display:grid;place-items:center;
+    font-size:11px;font-weight:700;background:rgba(255,255,255,.06);color:var(--muted)}
+  .days button.on{background:var(--red);color:#fff}
+  .days button:focus-visible{outline:2px solid #fff}
+  .switch{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700}
+  .switch i{width:34px;height:20px;border-radius:999px;background:rgba(255,255,255,.15);position:relative;transition:.15s}
+  .switch i::after{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:.15s}
+  .switch.on i{background:var(--ok)}
+  .switch.on i::after{left:17px}
+  .switch:focus-visible i{outline:2px solid #fff;outline-offset:2px}
+  .addcard summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px}
+  .addcard summary::-webkit-details-marker{display:none}
+  .addcard summary .plus{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;
+    background:linear-gradient(135deg,var(--red),var(--red3));font-size:18px;line-height:1}
+  .addcard[open] summary .plus{transform:rotate(45deg)}
+  .addgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0 12px}
+  .addgrid label,.fld{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted);font-weight:600}
+  .addgrid .in,.fld .in{width:100%}
+  select.in{appearance:auto}
+  .in[type=time]{color-scheme:dark}
+  .stations{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;margin:8px 0 12px}
+  .stations label{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:9px;cursor:pointer;
+    background:rgba(255,255,255,.04);border:1px solid var(--line);font-size:12.5px;color:var(--ink2)}
+  .stations label:has(input:checked){background:var(--red-soft);border-color:rgba(226,35,63,.5);color:#fff}
+  .stations input{accent-color:var(--red)}
+  .stations small{margin-left:auto;color:var(--dim);font-size:10.5px}
+  .preview{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+  .preview span{font-size:12px;padding:4px 9px;border-radius:8px;background:rgba(255,255,255,.05)}
+  .preview b{font-variant-numeric:tabular-nums}
+  dialog.ed{width:min(760px,calc(100vw - 32px));max-height:calc(100vh - 40px);padding:0;border:1px solid var(--line2);
+    border-radius:16px;background:var(--panel);color:#fff}
+  dialog.ed::backdrop{background:rgba(2,5,14,.7);backdrop-filter:blur(3px)}
+  .ed .eh{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line)}
+  .ed .eh h3{margin:0;font-size:16px;flex:1}
+  .ed .eb{padding:14px 20px;overflow:auto;max-height:calc(100vh - 220px)}
+  .ed .ef{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:14px 20px;border-top:1px solid var(--line)}
+  .ed .ef .grow{flex:1}
+  .ed table td{padding:5px 8px}
+  .ed tr.off td{color:var(--dim)}
+  .ed .in{width:128px;padding:5px 8px}
+  .ed .in:disabled{opacity:.35}
+  .seg{display:inline-flex;border:1px solid var(--line2);border-radius:10px;overflow:hidden}
+  .seg label{padding:7px 12px;cursor:pointer;font-size:12.5px;font-weight:700;color:var(--muted)}
+  .seg input{display:none}
+  .seg label:has(input:checked){background:var(--red);color:#fff}
+  .ttbl td{font-size:13px}
+  .linkbtn{all:unset;cursor:pointer;color:#8fb0ff;font-weight:600;font-size:12.5px}
+  .linkbtn:hover{text-decoration:underline}
+  .linkbtn.danger{color:#ff9aa6}
+
   /* ---------------- responsive ---------------- */
   @media (max-width:1280px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
-  @media (max-width:1100px){.grid2,.maplay{grid-template-columns:1fr}}
+  @media (max-width:1100px){.grid2,.maplay{grid-template-columns:1fr}.addgrid{grid-template-columns:1fr 1fr}}
   @media (max-width:900px){
     .app,.app.collapsed{grid-template-columns:1fr}
     .side{position:fixed;left:0;top:0;bottom:0;width:var(--side);transform:translateX(-100%);
@@ -290,9 +359,8 @@
         <div class="sub">Colombo Fort &rarr; Rambukkana &middot; <span id="psub">loading&hellip;</span></div>
       </div>
       <div class="spacer"></div>
-      <div class="ctl"><label for="date">Day</label><select id="date"></select></div>
-      <div class="ctl"><label for="clock">Time</label><input type="time" id="clock" step="60">
-        <button class="live on" id="live" type="button" title="Follow the real clock"><i></i>LIVE</button></div>
+      <a class="ctl clockbtn" id="clockbtn" href="#settings" title="Clock settings">
+        <span class="t num" id="clk">--:--</span><span class="live on" id="clkmode"><i></i>LIVE</span></a>
     </header>
     <div class="banner" id="banner"></div>
 
@@ -307,31 +375,70 @@
           <div class="legend" id="splitlegend"></div>
         </div>
         <div class="card">
-          <h3>Predicted arrival delay by train</h3>
-          <p class="hint">Forecast for each service at its terminus, seeded with its first
-            <span class="seedn">3</span> observed stops. The bracket is the measured error (&plusmn;) at that distance. Click a row for its full forecast.</p>
+          <h3>Predicted delay by train</h3>
           <div class="scroll-x"><table id="sumtbl"></table></div>
+          <p class="note" id="sumoff" style="margin:12px 0 0"></p>
         </div>
       </section>
 
       <!-- ================= TRAINS ================= -->
       <section class="page" id="page-trains">
-        <div class="toolbar">
-          <div><b id="tcount"></b> <span class="note" id="tnote"></span></div>
-          <div class="grow"></div>
-          <div class="legend"><span><i style="background:var(--red)"></i>Selected / running around this time</span>
-            <span><i style="background:#fff"></i>Not selected</span></div>
-          <button class="btn" id="selnow" type="button">Select running now</button>
-          <button class="btn" id="selclear" type="button">Clear</button>
-        </div>
+        <div style="margin-bottom:14px"><b id="tcount"></b> <span class="note" id="tnote"></span></div>
         <div class="tgrid" id="tgrid"></div>
 
+        <details class="card addcard" id="addcard" style="margin-top:22px">
+          <summary><span class="plus">+</span>Add a new train</summary>
+          <p class="hint" style="margin:10px 0 0">An UP service (Colombo Fort &rarr; Rambukkana) departing between 14:50 and 20:05.
+            Times are drafted from typical running times; adjust them later with <em>Edit stops &amp; times</em>.</p>
+          <div class="addgrid">
+            <label>Train number<input class="in" id="n-no" maxlength="10" placeholder="e.g. 1180" autocomplete="off"></label>
+            <label>Type<select class="in" id="n-type"><option value="slow">Slow</option>
+              <option value="semi-express">Semi-express</option><option value="express">Express</option></select></label>
+            <label>Departure time<input class="in" type="time" id="n-dep" value="17:30"></label>
+            <label>Runs<select class="in" id="n-runs"><option value="today">Today only</option>
+              <option value="daily">Every day</option><option value="pick">Chosen weekdays</option></select></label>
+          </div>
+          <div id="n-dayswrap" style="display:none;margin-bottom:12px"><span class="note" style="margin-right:10px">Weekdays</span><span class="days" id="n-days"></span></div>
+          <div class="note">Stopping stations <b id="n-count"></b> &middot;
+            <button class="linkbtn" type="button" id="n-all">all stations</button> &middot;
+            <button class="linkbtn" type="button" id="n-main">main stations</button> &middot;
+            <button class="linkbtn" type="button" id="n-none">clear</button></div>
+          <div class="stations" id="n-stations"></div>
+          <div class="note">Drafted timetable</div>
+          <div class="preview" id="n-preview"><span>Choose at least 4 stations.</span></div>
+          <div class="msg" id="n-msg"></div>
+          <button class="btn red" type="button" id="n-add" style="margin-top:8px">Add train</button>
+        </details>
+
         <div class="card detail" id="detail">
-          <h3>Selected trains &mdash; forecast</h3>
-          <p class="hint">Forecast vs. what actually happened on this day. Use <em>What-if</em> to re-forecast from delays you enter.</p>
+          <h3>Selected trains</h3>
+          <p class="hint">Report the actual delays at the first <span class="seedn">3</span> stops; the model then forecasts every remaining stop.</p>
           <div class="tabs" id="dtabs"></div>
           <div id="dbody"></div>
         </div>
+
+        <div class="card" style="margin-top:22px">
+          <h3>Timetable &amp; running days</h3>
+          <p class="hint">Weekly run days, whether each train runs today, and its stops and times.</p>
+          <div class="scroll-x"><table class="ttbl" id="ttbl"></table></div>
+        </div>
+
+        <dialog class="ed" id="editor">
+          <div class="eh"><h3 id="ed-title"></h3><button class="btn" type="button" id="ed-x" aria-label="Close">&times;</button></div>
+          <div class="eb">
+            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+              <span class="note">Apply to</span>
+              <span class="seg"><label><input type="radio" name="ed-scope" value="day" checked><span id="ed-today">Today only</span></label>
+                <label><input type="radio" name="ed-scope" value="permanent">Permanent timetable</label></span>
+            </div>
+            <p class="note" style="margin:0 0 10px">Untick a station to skip it. Times are the scheduled arrival and departure at that station.</p>
+            <table id="ed-tbl"></table>
+          </div>
+          <div class="ef"><div class="msg" id="ed-msg" style="flex-basis:100%"></div>
+            <button class="linkbtn danger" type="button" id="ed-reset">Restore recorded timetable</button>
+            <div class="grow"></div>
+            <button class="btn" type="button" id="ed-cancel">Cancel</button><button class="btn red" type="button" id="ed-save">Save</button></div>
+        </dialog>
       </section>
 
       <!-- ================= MAP ================= -->
@@ -352,33 +459,55 @@
         <div class="kpis" id="ikpis" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div>
         <div class="grid2">
           <div class="card"><h3>Punctuality trend</h3>
-            <p class="hint">Share of services arriving on time, last 30 recorded days (actual).</p>
+            <p class="hint">Share of services on time at their final stop, last 30 recorded days (May&ndash;Jul 2026, actual).</p>
             <div id="trend"></div></div>
           <div class="card"><h3>Delay hotspots</h3>
-            <p class="hint">Sections where trains lose the most time, average minutes gained per run (all recorded days).</p>
+            <p class="hint">Sections where trains lose the most time, average minutes gained per run (recorded days).</p>
             <div id="hot"></div></div>
           <div class="card"><h3>Delay by service type</h3>
-            <p class="hint">Average arrival delay: this day's forecast vs. the historical average.</p>
+            <p class="hint">Delay at the final stop: today's forecast vs. the recorded average.</p>
             <div id="bytype"></div></div>
           <div class="card"><h3>Forecast confidence by distance</h3>
             <p class="hint">Measured forecast error grows the further ahead the model looks &mdash; plan with the wider margin for distant stops.</p>
             <div id="conf"></div></div>
         </div>
         <div class="card" style="margin-top:18px"><h3>Service reliability</h3>
-          <p class="hint">Each service across all recorded days, least punctual first.</p>
+          <p class="hint">Each service across the recorded days (May&ndash;Jul 2026), least punctual first.</p>
           <div class="scroll-x"><table id="reltbl"></table></div></div>
       </section>
 
       <!-- ================= SETTINGS ================= -->
       <section class="page" id="page-settings">
         <div class="grid2">
+          <div class="card" id="democard"><h3>Clock &amp; demo mode</h3>
+            <p class="hint">Live follows the real time. Demo runs the dashboard clock from a time you choose &mdash;
+              use it to present the afternoon services at any hour.</p>
+            <div class="form">
+              <span class="seg"><label><input type="radio" name="c-mode" value="live">Live (real time)</label>
+                <label><input type="radio" name="c-mode" value="demo">Demo clock</label></span>
+              <div class="row2">
+                <label>Demo starts at<input class="in" type="time" id="c-start" value="15:30"></label>
+                <label>Speed<select class="in" id="c-speed"><option value="1">&times;1 real speed</option><option value="2">&times;2</option>
+                  <option value="5">&times;5</option><option value="10">&times;10</option><option value="20">&times;20</option>
+                  <option value="30">&times;30</option><option value="60">&times;60 (1 h per minute)</option></select></label>
+              </div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap">
+                <button class="btn red" type="button" id="c-apply">Start demo</button>
+                <button class="btn" type="button" id="c-pause">Pause</button></div>
+              <div class="note" id="c-state"></div>
+              <div style="border-top:1px solid var(--line);padding-top:12px">
+                <button class="btn" type="button" id="c-clear">Clear today's reported delays</button>
+                <div class="msg" id="c-msg" style="margin-top:8px"></div></div>
+            </div></div>
+
           <div class="card"><h3>Delay thresholds</h3>
-            <p class="hint">Used for on-time / delayed / critical everywhere in the dashboard.</p>
+            <p class="hint">Applied to each train's predicted delay at its final stop, everywhere in the dashboard.</p>
             <div class="form">
               <div class="row2">
                 <label>On time up to (min)<input class="in" type="number" id="s-ontime" min="0" max="60"></label>
                 <label>Critical from (min)<input class="in" type="number" id="s-crit" min="1" max="200"></label>
               </div>
+              <p class="note" id="s-rule" style="margin:0"></p>
               <label>Open on page<select class="in" id="s-home">
                 <option value="summary">Summary</option><option value="trains">Trains</option>
                 <option value="map">Map</option><option value="insights">Insights</option></select></label>
@@ -400,17 +529,13 @@
 
           <div class="card"><h3>Photo credits</h3>
             <p class="hint">Wikimedia Commons, used under their licences.</p>
-            <dl>
-              <dt>Express</dt><dd><a href="https://commons.wikimedia.org/wiki/File:M7_class.jpg" target="_blank" rel="noopener">M7 class</a> &mdash; Hafiz Issadeen, CC BY 2.0</dd>
-              <dt>Semi-express</dt><dd><a href="https://commons.wikimedia.org/wiki/File:SRI_LANKA_RAILWAYS_CLASS_M9_LOCO_HAULED_TRAIN_COLOMBO_TO_KANDY_SRI_LANKA_JAN_2013_(8492542089).jpg" target="_blank" rel="noopener">Class M9</a> &mdash; calflier001, CC BY-SA 2.0</dd>
-              <dt>Slow</dt><dd><a href="https://commons.wikimedia.org/wiki/File:Sri_Lanka_S12_DMU_(cropped).jpg" target="_blank" rel="noopener">S12 DMU</a> &mdash; Blackpearl000, CC BY-SA 4.0</dd>
-            </dl></div>
+            <dl id="credits"></dl></div>
         </div>
       </section>
     </div>
   </div>
 </div>
 
-<script src="/static/app.js?v=5"></script>
+<script src="/static/app.js?v=6"></script>
 </body>
 </html>

@@ -65,33 +65,62 @@ signed in") keyed by `SLRGAT_SECRET` or an auto-generated `backend/.secret`.
 Five failed attempts lock that username for five minutes. Both files are
 git-ignored.
 
+### Live operation
+
+The dashboard runs on **today's** timetable, not on the recorded days. The
+operator reports each train's actual delay (minutes late at departure) at its
+first 3 stops; once the third is in, the model forecasts every remaining stop.
+Trains without 3 reports show "Awaiting delays" and are left out of the
+on-time / delayed / critical counts, but stay in the graph (assumed on time),
+because trains interact through headway edges.
+
+The model never reads the wall clock — only scheduled times — so a forecast
+made at 9 a.m. for a 16:35 train is the same as one made at 16:00. Only the
+"running now" view follows the clock. For a morning demonstration use
+**Settings → Clock & demo mode**: start the clock at, say, 15:30 and run it at
+×1 to ×60.
+
+State lives in `backend/state/` (git-ignored, no database):
+`timetable.json` (every service's stops, times and weekly run days — seeded from
+each service's usual pattern in the recorded data) and `days/YYYY-MM-DD.json`
+(that day's reported delays, trains switched on/off, one-day stop changes).
+
+Planned timetables are turned into model inputs by `Engine._frame` and
+`Engine._edges`. Both reproduce the bundle exactly: on all 91 recorded days
+every feature matches `panel.parquet` and every edge matches `edges.parquet`
+(headway rule: at each station, trains adjacent in departure order and at most
+15 min apart are linked leader → follower; non-stopping passes are
+interpolated). New trains must be UP services, use the 38 stations, depart
+14:50–20:05, and have at least 4 stops.
+
 ### Dashboard pages
 
-After sign-in the dashboard has a collapsible sidebar with five pages:
+- **Summary** — trains running today, on time / delayed / critical, average
+  predicted delay at the final stop, trains awaiting reports, and each train's
+  reported delay, predicted delay at its final stop (± measured error) and
+  expected time there.
+- **Trains** — a card per train running today with its own photo. Trains on the
+  line or departing within the hour start red (selected); click to toggle.
+  *Add a new train* (number, type, departure time, stopping stations; times are
+  drafted from typical running times). Selected trains get the delay-report
+  form, forecast chart and stop table. *Timetable & running days*: weekly run
+  days, run / not running today, and *Edit stops & times* (skip stations,
+  retime, for today only or permanently; *Restore* returns to the recorded
+  timetable).
+- **Map** — schematic line with each train's expected position.
+- **Insights** — today's forecast punctuality vs. the recorded average,
+  delay-minutes, most delayed train, and from the recorded days (May–Jul 2026):
+  punctuality trend, delay hotspots, delay by type, forecast error by distance,
+  per-service reliability.
+- **Settings** — clock & demo mode, clear today's reports, on-time / critical
+  thresholds (default: on time ≤ 5 min, critical ≥ 15 min, applied to the
+  predicted delay at the final stop), start page, password, model, photo credits.
 
-- **Summary** — total trains, on time / delayed / critical, average predicted
-  delay, trains running now, and every train's predicted arrival delay (± the
-  measured error) at its terminus.
-- **Trains** — one big card per service for the chosen day (photo, number,
-  slow / semi-express / express, scheduled start and end station and time).
-  Trains running or departing within the hour at the current time start
-  selected (red); click to select / deselect. Selected trains get a full
-  forecast chart, the actual delays, and a *What-if* re-forecast.
-- **Map** — schematic line from Colombo Fort to Rambukkana with each train's
-  expected position at the current time.
-- **Insights** — forecast punctuality vs. the 30-day average, delay-minutes,
-  punctuality trend, delay hotspots between adjacent stations, delay by
-  service type, forecast error by distance, per-service reliability.
-- **Settings** — on-time / critical thresholds, start page, change password,
-  model details, photo credits.
+The model predicts **departure** delay at each stop; the "delay at final stop"
+is the predicted departure delay there, and the expected time is the scheduled
+departure at the final stop plus that delay.
 
-The clock follows real time (LIVE); type a time to pin it, or open
-`/?t=17:05` for a demo. All services in the data run 14:50–19:30.
-Per-day forecasts come from one rollout (`GET /api/day?date=`), seeding every
-train with its own first three observed stops.
-
-Login photo: [M7 class](https://commons.wikimedia.org/wiki/File:M7_class.jpg)
-by Hafiz Issadeen, CC BY 2.0 (credited on the page).
+Photos: Wikimedia Commons, credited in Settings (`frontend/img/trains/credits.json`).
 
 ### Running from Colab
 
@@ -136,6 +165,16 @@ app can be run before the real model is in place.
 | `GET /api/route` | stations in line order with typical running time |
 | `GET /api/history` | per-run actual outcomes, delay hotspots, error band |
 | `POST /api/auth/password` | `{current, new}` → change own password |
+| `GET /api/live?date=YYYY-MM-DD` | today's plan: who runs, stops, reported delays, forecasts |
+| `POST /api/live/delays` | `{date, train_id, delays[3]}` — report first-3-stop delays |
+| `POST /api/live/run` | `{date, train_id, run}` — runs / not running that day |
+| `POST /api/live/clear` | `{date}` — clear the day's reports |
+| `GET /api/timetable` | every service's timetable |
+| `POST /api/timetable` | add a train `{date, train_no, type, days, today_only, stops}` |
+| `PUT /api/timetable/{id}` | `{date, scope: day\|permanent, days?, type?, stops?}` |
+| `POST /api/timetable/{id}/reset` | back to the recorded timetable |
+| `DELETE /api/timetable/{id}?date=` | remove an added train |
+| `POST /api/timetable/draft` | suggested times for `{type, dep, seqs}` |
 
 ```bash
 curl -X POST localhost:8000/api/forecast -H 'Content-Type: application/json' \
@@ -203,9 +242,11 @@ backend/
   engine.py      bundle loading, graph build, causal rollout
   main.py        FastAPI
   auth.py        users, password hashing, signed session cookies
+  ops.py         live state: timetable, day plans, reported delays
+  state/         created at run time (git-ignored)
 frontend/
   login.html     sign-in page (first page)
-  img/           login photo + one photo per train type
+  img/           login photo, type photos, trains/ (one per train + credits.json)
   index.html     dashboard shell (sidebar + 5 pages)
   app.js         dashboard logic, inline SVG charts, no dependencies
 bundle/          ← replace with 09_deploy/
