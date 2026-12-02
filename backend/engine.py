@@ -305,8 +305,8 @@ class Engine:
 
     def base_timetable(self):
         """Each service's usual timetable and run days, from the recorded data.
-        A weekday counts as a run day when the service ran on at least 30%
-        of the recorded dates for that weekday."""
+        A weekday counts as a run day when the service ran on at least half
+        of the recorded dates for that weekday (record = how many of them)."""
         d = self.d
         wd = (pd.Series(sorted(d.record_date.unique())).dt.dayofweek.value_counts())
         out = {}
@@ -319,10 +319,11 @@ class Engine:
                 include_groups=False)
             usual = pat.value_counts().index[0]
             ran = x.drop_duplicates("record_date").record_date.dt.dayofweek.value_counts()
-            days = [int(i) for i in range(7) if ran.get(i, 0) / wd.get(i, 1) >= 0.3]
+            days = [int(i) for i in range(7) if ran.get(i, 0) / wd.get(i, 1) >= 0.5]
+            record = [[int(ran.get(i, 0)), int(wd.get(i, 0))] for i in range(7)]
             out[str(tid)] = dict(
                 id=str(tid), train_no=str(x.train_no.iloc[-1]),
-                type=str(x.train_type.iloc[0]), days=days, custom=False,
+                type=str(x.train_type.iloc[0]), days=days, record=record, custom=False,
                 stops=[dict(seq=int(a), station=str(b), arr=c, dep=e) for a, b, c, e in usual])
         return out
 

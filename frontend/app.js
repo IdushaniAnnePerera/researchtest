@@ -279,14 +279,15 @@ function renderDetail() {
   $("dtabs").querySelectorAll(".tab").forEach((b) => (b.onclick = () => { S.focus = b.dataset.id; renderDetail(); }));
 
   const t = byId(S.focus), st = t.stops, n = S.live.seed_len, last = st[st.length - 1];
-  const peak = st.filter((s) => s.forecast !== null).reduce((a, s) => (!a || s.forecast > a.forecast ? s : a), null);
+  let peak = st.filter((s) => s.forecast !== null).reduce((a, s) => (!a || s.forecast > a.forecast ? s : a), null);
+  if (peak && (peak.seq === last.seq || peak.forecast - last.forecast < 0.5)) peak = null;   // same as the final stop: shown already
   $("dbody").innerHTML = `
     <div class="dhead"><span class="tno num">${esc(t.train_no)}</span><span class="chip type">${esc(t.type)}</span>
       <span class="route">${esc(t.origin)} ${t.sched_start} → ${esc(t.terminus)} ${t.sched_end} · ${t.n_stops} stops${t.changed_today ? " · <b>changed today</b>" : ""}</span>
       <span class="grow"></span>
       <button class="btn" type="button" id="d-edit">Edit stops &amp; times</button>
       <button class="btn" type="button" id="d-off">Not running today</button></div>
-    <div class="report"><h4>Report actual delays <span class="note">(minutes late at departure)</span></h4>
+    <div class="report"><h4>Report actual delays <span class="note">(minutes late at departure · left early or on time = 0)</span></h4>
       ${st.slice(0, n).map((s, i) => `<label>${i + 1}. ${esc(s.station)}<input class="in rep" type="number" min="0" max="180" step="1"
         value="${s.reported ?? ""}" placeholder="—"><small>scheduled ${s.dep}</small></label>`).join("")}
       <button class="btn red" type="button" id="d-save">Save &amp; forecast</button>
@@ -294,8 +295,8 @@ function renderDetail() {
     ${t.has_forecast ? `<div class="stats">
       <div><b class="num">${sgn(t.last_reported)}</b><span>reported at ${esc(t.last_reported_at)}</span></div>
       <div><b class="num" style="color:${STATUS_COL[status(t.predicted_final)]}">${sgn(t.predicted_final)} <small class="note">±${f1(t.band_final)}</small></b><span>predicted at ${esc(t.terminus)}</span></div>
-      <div><b class="num">${hm(last.dep_min + t.predicted_final)}</b><span>expected at ${esc(t.terminus)}</span></div>
-      ${peak ? `<div><b class="num">${sgn(peak.forecast)}</b><span>highest, at ${esc(peak.station)}</span></div>` : ""}
+      <div><b class="num">${hm(last.dep_min + t.predicted_final)}</b><span>predicted arrival at ${esc(t.terminus)}</span></div>
+      ${peak ? `<div><b class="num">${sgn(peak.forecast)}</b><span>highest on the way, at ${esc(peak.station)}</span></div>` : ""}
     </div>` : `<p class="note">${t.reported ? `${t.reported} of ${n} stops reported. ` : ""}The forecast appears once all ${n} are reported.</p>`}
     ${t.reported ? `<div id="dchart"></div><div class="legend" style="margin-top:6px">
       <span><i style="background:#fff"></i>reported</span><span><i style="background:var(--red)"></i>forecast</span>
@@ -352,6 +353,8 @@ function lineChart(st) {
 }
 
 /* ----------------------------------------------- timetable & run days */
+const WDL = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
+const dayTip = (t, i) => t.record ? `${WDL[i]}: ran on ${t.record[i][0]} of ${t.record[i][1]} recorded ${WDL[i]}` : WDL[i];
 function renderTT() {
   const all = [...S.live.trains].sort((a, b) => a.start_min - b.start_min), wd = S.live.weekday;
   $("ttbl").innerHTML = `<tr><th>Train</th><th>Type</th><th>Route</th><th>Stops</th><th>Runs every</th><th>Today (${WD[wd]})</th><th></th></tr>`
@@ -360,7 +363,7 @@ function renderTT() {
       <td><span class="chip type">${esc(t.type)}</span></td>
       <td class="route">${esc(t.origin)} ${t.sched_start} → ${esc(t.terminus)} ${t.sched_end}${t.changed_today ? "<br><small>changed for today</small>" : ""}</td>
       <td class="num">${t.n_stops}</td>
-      <td><span class="days">${WD.map((d, i) => `<button type="button" class="${t.days.includes(i) ? "on" : ""}" data-day="${i}" title="${d}" aria-pressed="${t.days.includes(i)}">${d[0]}</button>`).join("")}</span></td>
+      <td><span class="days">${WD.map((d, i) => `<button type="button" class="${t.days.includes(i) ? "on" : ""}" data-day="${i}" title="${dayTip(t, i)}" aria-pressed="${t.days.includes(i)}">${d[0]}</button>`).join("")}</span></td>
       <td><button type="button" class="switch${t.runs ? " on" : ""}" data-run="${t.runs ? 0 : 1}" aria-pressed="${t.runs}"><i></i>${t.runs ? "Runs" : "Not running"}</button></td>
       <td style="white-space:nowrap"><button class="linkbtn" type="button" data-edit>Edit stops &amp; times</button>
         ${t.custom ? ` · <button class="linkbtn danger" type="button" data-del>Delete</button>`
@@ -382,7 +385,17 @@ function renderTT() {
     const rs = row.querySelector("[data-reset]");
     if (rs) rs.onclick = () => act(api(`/api/timetable/${encodeURIComponent(id)}/reset`, { date: S.date }));
   });
+  const changed = S.live.trains.filter((t) => !t.custom && (t.edited || t.changed_today || t.runs !== t.days.includes(S.live.weekday))).length;
+  $("tt-reset").disabled = !changed;
+  $("tt-state").textContent = changed ? `${changed} recorded train${changed > 1 ? "s differ" : " differs"} from the recorded schedule.`
+    : "All recorded trains follow the recorded schedule.";
 }
+$("tt-reset").onclick = () => {
+  const b = $("tt-reset");
+  if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Click again to restore"; return; }
+  delete b.dataset.armed; b.textContent = "Restore recorded schedule";
+  act(api("/api/timetable/reset-all", { date: S.date }));
+};
 async function act(p) {
   try { setLive(await p); $("banner").textContent = ""; render(); } catch (e) { $("banner").textContent = e.message; }
 }
@@ -493,14 +506,43 @@ async function addTrain() {
 }
 
 /* ================================================================ MAP */
+/* real track and station positions from OpenStreetMap (frontend/data/line.json);
+   a train is placed by its timetable plus forecast delay, interpolated along the track */
+let LM = null;
+function initMap() {
+  if (LM || !window.L || !S.line) return;
+  const m = L.map("map", { scrollWheelZoom: false, zoomSnap: 0.25 });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(m);
+  const segs = S.line.segments, all = segs.flat();
+  L.polyline(all, { color: "#fff", weight: 8, opacity: 0.16, interactive: false }).addTo(m);
+  L.polyline(all, { color: "#e2233f", weight: 3.5, interactive: false }).addTo(m);
+  S.line.stations.forEach((st, i) => {
+    const seq = i + 1, major = MAIN.includes(seq);
+    L.circleMarker([st.lat, st.lon], { radius: major ? 6 : 3.5, color: "#fff", weight: 2, fillColor: major ? "#fff" : "#0d1733", fillOpacity: 1 })
+      .bindTooltip(`${esc(st.station)}<small>${f1(st.km)} km</small>`, { permanent: major, direction: seq === 2 ? "bottom" : "top",
+        offset: seq === 2 ? [0, 8] : [0, -8], className: "stn" + (major ? " major" : "") }).addTo(m);
+  });
+  // cumulative km inside each station-to-station segment, for interpolation
+  const km = (a, b) => Math.hypot((a[0] - b[0]) * 111.2, (a[1] - b[1]) * 111.2 * Math.cos((a[0] * Math.PI) / 180));
+  LM = { m, layer: L.layerGroup().addTo(m), cum: segs.map((sg) => sg.reduce((c, p, k) => (c.push(k ? c[k - 1] + km(sg[k - 1], p) : 0), c), [])) };
+  m.fitBounds(L.latLngBounds(all), { padding: [24, 24] });
+}
+/* route minutes (typical running time from Colombo Fort) -> [lat, lon] on the track */
+function pointAt(mins) {
+  const r = S.route, segs = S.line.segments;
+  let k = 0; while (k < r.length - 2 && mins > r[k + 1].minutes) k++;
+  const span = r[k + 1].minutes - r[k].minutes, f = span > 0 ? Math.min(1, Math.max(0, (mins - r[k].minutes) / span)) : 0;
+  const sg = segs[k], cum = LM.cum[k], want = f * cum[cum.length - 1];
+  let j = 1; while (j < sg.length - 1 && cum[j] < want) j++;
+  const g = cum[j] - cum[j - 1] > 0 ? (want - cum[j - 1]) / (cum[j] - cum[j - 1]) : 0;
+  return [sg[j - 1][0] + g * (sg[j][0] - sg[j - 1][0]), sg[j - 1][1] + g * (sg[j][1] - sg[j - 1][1])];
+}
+
 function renderMap() {
   const T = nowMin(), route = S.route, tr = running();
   $("maptime").textContent = hm(T);
   const rmin = Object.fromEntries(route.map((r) => [r.seq, r.minutes]));
-  const total = route[route.length - 1].minutes || 1;
-  const H = Math.max(640, route.length * 24), top = 24, bot = 24, X = 210, W = 640;
-  const y = (m) => top + (m / total) * (H - top - bot);
-
   const pos = (t) => {
     const st = t.stops;
     for (let i = 0; i < st.length; i++) {
@@ -517,30 +559,18 @@ function renderMap() {
 
   const on = [], pre = [], done = [];
   tr.forEach((t) => { const s = trainState(t, T); (s.k === "run" ? on : s.k === "pre" ? pre : done).push({ t, s }); });
-  on.forEach((o) => (o.y = y(pos(o.t))));
-  on.sort((a, b) => a.y - b.y);
-  let last = -99; on.forEach((o) => { o.ly = Math.max(o.y, last + 30); last = o.ly; });
 
-  let svg = `<line x1="${X}" x2="${X}" y1="${y(0)}" y2="${y(total)}" stroke="rgba(255,255,255,.25)" stroke-width="6" stroke-linecap="round"/>
-    <line x1="${X}" x2="${X}" y1="${y(0)}" y2="${y(total)}" stroke="#0d1733" stroke-width="2" stroke-dasharray="6 6"/>`;
-  route.forEach((r, i) => {
-    const yy = y(r.minutes), major = i === 0 || i === route.length - 1 || MAIN.includes(r.seq);
-    svg += `<circle cx="${X}" cy="${yy}" r="${major ? 6 : 3.5}" fill="${major ? "#fff" : "#0d1733"}" stroke="#fff" stroke-width="2"/>
-      <text x="${X - 16}" y="${yy + 4}" text-anchor="end" font-size="${major ? 12.5 : 11}" font-weight="${major ? 700 : 400}" fill="${major ? "#fff" : "#8e98b0"}">${esc(r.station)}</text>`;
-  });
-  on.forEach(({ t, s, y: yy, ly }) => {
-    const sel = S.sel.has(t.train_id), c = sel ? "var(--red)" : "#fff", tc = sel ? "#fff" : "#0b1020";
-    const lbl = `${t.train_no} · ${t.reported ? sgn(s.delay) + " min" : "no report"}`;
-    svg += `<path d="M${X + 10} ${yy} L${X + 40} ${ly} L${X + 54} ${ly}" fill="none" stroke="${c}" stroke-width="1.5" opacity=".8"/>
-      <g style="cursor:pointer" data-id="${esc(t.train_id)}">
-      <circle cx="${X}" cy="${yy}" r="10" fill="${c}" stroke="#060b1a" stroke-width="3"/>
-      <rect x="${X + 54}" y="${ly - 12}" rx="7" width="${lbl.length * 7.4 + t.type.length * 6 + 28}" height="24" fill="${c}"/>
-      <text x="${X + 64}" y="${ly + 4.5}" font-size="12.5" font-weight="700" fill="${tc}">${esc(lbl)}</text>
-      <text x="${X + 64 + lbl.length * 7.4 + 6}" y="${ly + 4.5}" font-size="10.5" fill="${tc}" opacity=".7">${esc(t.type)}</text></g>`;
-  });
-  $("map").innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:760px;height:auto;display:block" role="img" aria-label="Schematic line map with train positions">${svg}</svg>`
-    + (on.length ? "" : `<p class="empty" style="padding:10px 0 0">No trains on the line at ${hm(T)}.</p>`);
-  $("map").querySelectorAll("g[data-id]").forEach((g) => (g.onclick = () => openTrain(g.dataset.id)));
+  initMap();
+  if (LM) {
+    LM.m.invalidateSize();
+    LM.layer.clearLayers();
+    on.forEach(({ t, s }) => {
+      const lbl = `${esc(t.train_no)}<small>${t.reported ? sgn(s.delay) + " min" : "no report"}</small>`;
+      L.marker(pointAt(pos(t)), { icon: L.divIcon({ className: "tmk", html: `<i></i><span>${lbl}</span>`, iconSize: [18, 18], iconAnchor: [9, 9] }),
+        title: `${t.train_no} ${t.type}`, riseOnHover: true }).on("click", () => openTrain(t.train_id)).addTo(LM.layer);
+    });
+  } else $("map").innerHTML = `<p class="empty">The map could not be loaded.</p>`;
+  $("mapempty").textContent = on.length ? "" : `No trains on the line at ${hm(T)}.`;
 
   const row = (t, right) => `<div class="mrow${S.sel.has(t.train_id) ? " sel" : ""}"><span><b>${esc(t.train_no)}</b> <span class="note">${esc(t.type)}</span></span><span class="num">${right}</span></div>`;
   $("mlist").innerHTML = `<h4>On the line (${on.length})</h4>${on.map(({ t, s }) => row(t, t.reported ? `${sgn(s.delay)} min` : "no report")).join("") || `<p class="note">None</p>`}
@@ -549,23 +579,44 @@ function renderMap() {
 }
 
 /* =========================================================== INSIGHTS */
-function renderInsights() {
+/* one set of numbers for the page, the CSV and the PDF report */
+function insightData() {
   const tr = running(), fc = tr.filter((t) => t.has_forecast), H = S.hist, on = (d) => d <= S.cfg.ontime;
   const preds = fc.map((t) => t.predicted_final);
   const dates = [...new Set(H.runs.map((r) => r.date))].sort();
   const daily = dates.slice(-30).map((d) => { const rs = H.runs.filter((r) => r.date === d);
-    return { d, p: pct(rs.filter((r) => on(r.final)).length, rs.length), avg: mean(rs.map((r) => r.final)) }; });
+    return { d, p: pct(rs.filter((r) => on(r.final)).length, rs.length), avg: mean(rs.map((r) => r.final)), n: rs.length }; });
   const avgPunct = mean(daily.map((x) => x.p));
   const todayP = fc.length ? pct(preds.filter(on).length, fc.length) : null;
   const worst = fc.reduce((a, t) => (!a || t.predicted_final > a.predicted_final ? t : a), null);
-  const none = "awaiting reported delays";
+  const n = { ok: 0, warn: 0, crit: 0, none: tr.length - fc.length };
+  fc.forEach((t) => n[status(t.predicted_final)]++);
+  const bytype = ["slow", "semi-express", "express"].map((ty) => ({ ty,
+    today: mean(fc.filter((t) => t.type === ty).map((t) => t.predicted_final)),
+    nToday: fc.filter((t) => t.type === ty).length,
+    hist: mean(H.runs.filter((r) => r.type === ty).map((r) => r.final)) })).filter((r) => r.hist !== null);
+  const rel = [...new Set(H.runs.map((r) => r.train_id))].map((id) => { const rs = H.runs.filter((r) => r.train_id === id), fin = rs.map((r) => r.final);
+    return { no: [...new Set(rs.map((r) => r.train_no))].join(" / "), type: rs[0].type, n: rs.length,
+      ot: pct(fin.filter(on).length, rs.length), crit: pct(fin.filter((d) => d >= S.cfg.crit).length, rs.length),
+      avg: mean(fin), p90: quant(fin, 0.9), worst: Math.max(...fin) }; }).sort((a, b) => a.ot - b.ot);
+  const trains = [...tr].sort((a, b) => a.start_min - b.start_min).map((t) => {
+    const last = t.stops[t.stops.length - 1];
+    return { t, rep: t.stops.slice(0, S.live.seed_len).map((x) => x.reported),
+      arrival: t.has_forecast ? last.dep_min + t.predicted_final : null, status: STATUS_TXT[status(t.has_forecast ? t.predicted_final : null)] }; });
+  return { tr, fc, preds, daily, avgPunct, todayP, worst, n, bytype, rel, trains, hot: H.hotspots, band: H.band,
+    delayMin: fc.length ? Math.round(preds.reduce((a, b) => a + Math.max(0, b), 0)) : null,
+    avg: mean(preds), margin: fc.length ? mean(fc.map((t) => t.band_final ?? 0)) : null };
+}
 
+function renderInsights() {
+  const D = insightData(), { fc, daily, avgPunct, todayP, worst } = D, H = S.hist;
+  const none = "awaiting reported delays";
   $("ikpis").innerHTML = [
     ["Punctuality today (forecast)", todayP === null ? "—" : `${todayP}%`, `${fc.length ? `${fc.length} trains · ` : ""}recorded average ${Math.round(avgPunct)}%`,
       todayP === null ? "var(--navy2)" : todayP >= avgPunct ? "var(--ok)" : "var(--warn)"],
-    ["Delay-minutes at final stops", fc.length ? Math.round(preds.reduce((a, b) => a + Math.max(0, b), 0)) : "—", fc.length ? `total across ${fc.length} trains` : none, "var(--red)"],
+    ["Delay-minutes at final stops", D.delayMin ?? "—", fc.length ? `total across ${fc.length} trains` : none, "var(--red)"],
     ["Most delayed train", worst ? esc(worst.train_no) : "—", worst ? `${sgn(worst.predicted_final)} min at ${esc(worst.terminus)}` : none, "var(--crit)"],
-    ["Forecast margin at final stop", fc.length ? `±${f1(mean(fc.map((t) => t.band_final ?? 0)))}` : "—", "average measured error, minutes", "var(--navy2)"],
+    ["Forecast margin at final stop", D.margin === null ? "—" : `±${f1(D.margin)}`, "average measured error, minutes", "var(--navy2)"],
   ].map(kpi).join("");
 
   { const W = 640, Hh = 220, L = 36, R = 12, T = 12, B = 34, n = daily.length;
@@ -583,9 +634,7 @@ function renderInsights() {
       <div class="bar"><i style="width:${(100 * Math.max(0, h.gain)) / hmax}%;background:linear-gradient(90deg,var(--red3),var(--red))"></i></div></div>`).join("")
     || `<p class="note">Not enough data.</p>`;
 
-  const rows = ["slow", "semi-express", "express"].map((ty) => ({ ty,
-    today: mean(fc.filter((t) => t.type === ty).map((t) => t.predicted_final)),
-    hist: mean(H.runs.filter((r) => r.type === ty).map((r) => r.final)) })).filter((r) => r.hist !== null);
+  const rows = D.bytype;
   const tmax = Math.max(1, ...rows.flatMap((r) => [r.today ?? 0, r.hist ?? 0]));
   $("bytype").innerHTML = rows.map((r) => `<div style="margin-bottom:14px"><div style="font-weight:700;text-transform:capitalize;margin-bottom:6px">${r.ty}</div>
       <div style="display:grid;grid-template-columns:70px 1fr 60px;gap:8px;align-items:center;font-size:12px">
@@ -601,11 +650,7 @@ function renderInsights() {
     [0, 4, 9, 19, n - 1].filter((i) => i < n).forEach((i) => (s += `<text x="${px(i)}" y="${Hh - 8}" font-size="10" text-anchor="middle" fill="#8e98b0">${i + 1}</text>`));
     $("conf").innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" style="width:100%;height:auto">${s}</svg><p class="note" style="margin:4px 0 0">Stops ahead of the last reported stop → typical error in minutes. 1 stop ahead: ±${f1(b[0])}; 10 ahead: ±${f1(b[Math.min(9, n - 1)])}; ${n} ahead: ±${f1(b[n - 1])}.</p>`; }
 
-  const ids = [...new Set(H.runs.map((r) => r.train_id))];
-  const rel = ids.map((id) => { const rs = H.runs.filter((r) => r.train_id === id), fin = rs.map((r) => r.final);
-    return { no: [...new Set(rs.map((r) => r.train_no))].join(" / "), type: rs[0].type, n: rs.length,
-      ot: pct(fin.filter(on).length, rs.length), crit: pct(fin.filter((d) => d >= S.cfg.crit).length, rs.length),
-      avg: mean(fin), p90: quant(fin, 0.9), worst: Math.max(...fin) }; }).sort((a, b) => a.ot - b.ot);
+  const rel = D.rel;
   $("reltbl").innerHTML = `<tr><th>Service</th><th>Type</th><th>Runs</th><th>On time</th><th>Critical</th><th>Avg final delay</th><th>90% of runs within</th><th>Worst</th></tr>`
     + rel.map((r) => `<tr><td class="tno num">${esc(r.no)}</td><td><span class="chip type">${esc(r.type)}</span></td><td class="num">${r.n}</td>
       <td><div style="display:flex;align-items:center;gap:8px"><div class="bar" style="min-width:80px;flex:1"><i style="width:${r.ot}%;background:${r.ot >= 70 ? "var(--ok)" : r.ot >= 40 ? "var(--warn)" : "var(--crit)"}"></i></div><b class="num">${r.ot}%</b></div></td>
@@ -705,7 +750,8 @@ async function loadCredits() {
   try {
     S.info = await api("/api/info");
     if (!S.info.loaded) { $("banner").textContent = `Model bundle not loaded: ${S.info.error}`; setPage(S.page); return; }
-    [S.route, S.hist] = await Promise.all([api("/api/route"), api("/api/history")]);
+    [S.route, S.hist, S.line] = await Promise.all([api("/api/route"), api("/api/history"),
+      fetch("/static/data/line.json").then((r) => r.json()).catch(() => null)]);
     initAddForm();
     setLive(await api(`/api/live?date=${S.date}`));
     S.lastMin = nowMin();

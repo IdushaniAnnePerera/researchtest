@@ -217,6 +217,19 @@ class Ops:
             self._save_day(date, d)
             return t
 
+    def reset_all(self, date):
+        """Every recorded service back to its recorded stops and run days, and
+        this date's run/stop changes dropped; trains added here are kept."""
+        with self.lock:
+            for tid, b in self.base.items():
+                if tid in self.tt:
+                    self.tt[tid].update(stops=copy.deepcopy(b["stops"]), days=list(b["days"]), type=b["type"])
+            self._save_tt()
+            d = self._day(date)
+            for k in ("run", "stops"):
+                d[k] = {t: v for t, v in d[k].items() if self.tt.get(t, {}).get("custom")}
+            self._save_day(date, d)
+
     def delete_train(self, tid):
         with self.lock:
             t = self._train(tid)
@@ -231,6 +244,8 @@ class Ops:
             self._train(tid)
             d = self._day(date)
             d["run"][tid] = bool(run)
+            if not run:                    # a cancelled run has no delays to forecast from
+                d["delays"].pop(tid, None)
             self._save_day(date, d)
 
     def set_delays(self, tid, date, delays):
@@ -300,6 +315,7 @@ class Ops:
             peak = max((s["forecast"] for s in stops if s["forecast"] is not None), default=None)
             out.append(dict(
                 train_id=t["id"], train_no=t["train_no"], type=t["type"], days=t["days"],
+                record=(self.base.get(t["id"]) or {}).get("record"),
                 custom=bool(t.get("custom")), image=t.get("image"), runs=t["runs"],
                 changed_today=t["changed_today"], edited=self._edited(t),
                 origin=stops[0]["station"], terminus=last["station"],

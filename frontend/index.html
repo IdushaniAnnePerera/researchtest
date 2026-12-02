@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SLR-GAT Operations</title>
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
 <style>
   :root{
     --bg:#060b1a; --bg2:#0a1430; --panel:#0d1733; --panel2:#111e42;
@@ -141,7 +142,7 @@
 
   /* ---------------- trains ---------------- */
   .toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
-  .toolbar .grow{flex:1}
+  .toolbar .grow,.rbar .grow{flex:1}
   .tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
   .tbox{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;
     border-radius:16px;overflow:hidden;background:#fff;color:#0b1020;
@@ -290,6 +291,23 @@
 
   /* ---------------- responsive ---------------- */
   @media (max-width:1280px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  /* real map */
+  #map{height:620px;border-radius:12px;overflow:hidden;background:#0a1430;z-index:0}
+  #map .leaflet-tile-pane{filter:invert(1) hue-rotate(185deg) brightness(.8) contrast(.95) saturate(.55)}
+  #map .leaflet-control-attribution{background:rgba(6,11,26,.75);color:#8e98b0}
+  #map .leaflet-control-attribution a{color:#d6dbe7}
+  .leaflet-tooltip.stn{background:rgba(6,11,26,.82);color:#d6dbe7;border:0;box-shadow:none;border-radius:6px;padding:2px 7px;font-size:11px}
+  .leaflet-tooltip.stn.major{color:#fff;font-weight:700;font-size:12px}
+  .leaflet-tooltip.stn small{display:block;font-weight:400;color:#8e98b0;font-size:10px}
+  .leaflet-tooltip.stn::before{display:none}
+  .tmk{position:relative}
+  .tmk i{position:absolute;inset:0;border-radius:50%;background:var(--red);border:3px solid #fff;box-shadow:0 0 0 4px rgba(226,35,63,.35)}
+  .tmk span{position:absolute;left:22px;top:-4px;white-space:nowrap;background:var(--red);color:#fff;font-weight:800;font-size:12px;
+    padding:3px 8px;border-radius:7px;box-shadow:0 4px 12px rgba(0,0,0,.4)}
+  .tmk span small{font-weight:600;opacity:.85;margin-left:6px}
+  .rbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:18px;padding:14px 16px;border:1px solid var(--line);
+    border-radius:14px;background:var(--panel)}
+  @media (max-width:700px){#map{height:440px}}
   @media (max-width:1100px){.grid2,.maplay{grid-template-columns:1fr}.addgrid{grid-template-columns:1fr 1fr}}
   @media (max-width:900px){
     .app,.app.collapsed{grid-template-columns:1fr}
@@ -420,7 +438,11 @@
 
         <div class="card" style="margin-top:22px">
           <h3>Timetable &amp; running days</h3>
-          <p class="hint">Weekly run days, whether each train runs today, and its stops and times.</p>
+          <p class="hint">Weekly run days, whether each train runs today, and its stops and times.
+            Recorded trains start on the days they ran in the recorded data (on at least half of that weekday's dates); hover a day to see how often.</p>
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+            <button class="btn" type="button" id="tt-reset">Restore recorded schedule</button>
+            <span class="note" id="tt-state"></span></div>
           <div class="scroll-x"><table class="ttbl" id="ttbl"></table></div>
         </div>
 
@@ -447,9 +469,10 @@
         <div class="maplay">
           <div class="card">
             <h3>Line position at <span id="maptime"></span></h3>
-            <p class="hint">Where each train is expected to be, using the timetable plus its forecast delay.
-              Stations are spaced by typical running time. Red = selected.</p>
+            <p class="hint">Where each train is expected to be on the real track, using the timetable plus its forecast delay.
+              Click a train to open it.</p>
             <div id="map"></div>
+            <p class="note" id="mapempty" style="margin:10px 0 0"></p>
           </div>
           <div class="card mlist" id="mlist"></div>
         </div>
@@ -457,6 +480,10 @@
 
       <!-- ================= INSIGHTS ================= -->
       <section class="page" id="page-insights">
+        <div class="rbar"><div><b>Today's insight report</b><span class="note" style="display:block">Summary, every train's forecast, the charts and service reliability.</span></div>
+          <div class="grow"></div><span class="msg" id="i-msg"></span>
+          <button class="btn" type="button" id="i-csv">Download CSV</button>
+          <button class="btn red" type="button" id="i-pdf">Download PDF</button></div>
         <div class="kpis" id="ikpis" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div>
         <div class="grid2">
           <div class="card"><h3>Punctuality trend</h3>
@@ -537,6 +564,8 @@
   </div>
 </div>
 
-<script src="/static/app.js?v=7"></script>
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/app.js?v=8"></script>
+<script src="/static/report.js?v=8"></script>
 </body>
 </html>

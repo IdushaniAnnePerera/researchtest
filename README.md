@@ -82,8 +82,10 @@ made at 9 a.m. for a 16:35 train is the same as one made at 16:00. Only the
 
 State lives in `backend/state/` (git-ignored, no database):
 `timetable.json` (every service's stops, times and weekly run days — seeded from
-each service's usual pattern in the recorded data) and `days/YYYY-MM-DD.json`
+each service's usual pattern in the recorded data; a weekday is a run day when
+the service ran on at least half of that weekday's recorded dates) and `days/YYYY-MM-DD.json`
 (that day's reported delays, trains switched on/off, one-day stop changes).
+Switching a train to "not running" also clears that day's reported delays.
 
 Planned timetables are turned into model inputs by `Engine._frame` and
 `Engine._edges`. Both reproduce the bundle exactly: on all 91 recorded days
@@ -105,13 +107,18 @@ interpolated). New trains must be UP services, use the 38 stations, depart
   drafted from typical running times). Selected trains get the delay-report
   form, forecast chart and stop table. *Timetable & running days*: weekly run
   days, run / not running today, and *Edit stops & times* (skip stations,
-  retime, for today only or permanently; *Restore* returns to the recorded
-  timetable).
-- **Map** — schematic line with each train's expected position.
+  retime, for today only or permanently; *Restore* returns one train, and
+  *Restore recorded schedule* every recorded train, to the recorded timetable
+  and run days; hovering a day shows how often the train ran on it).
+- **Map** — the real track (OpenStreetMap, built into `frontend/data/line.json`;
+  Leaflet in `frontend/vendor/`) with each train's expected position. Map tiles
+  load from tile.openstreetmap.org, so they need an internet connection.
 - **Insights** — today's forecast punctuality vs. the recorded average,
   delay-minutes, most delayed train, and from the recorded days (May–Jul 2026):
   punctuality trend, delay hotspots, delay by type, forecast error by distance,
-  per-service reliability.
+  per-service reliability. *Download CSV* / *Download PDF* save today's report
+  (summary, every train's forecast, the charts, reliability); the PDF is made
+  in the browser with jsPDF (`frontend/vendor/`, loaded on first use).
 - **Settings** — clock & demo mode, clear today's reports, on-time / critical
   thresholds (default: on time ≤ 5 min, critical ≥ 15 min, applied to the
   predicted delay at the final stop), start page, password, model, photo credits.
@@ -173,6 +180,7 @@ app can be run before the real model is in place.
 | `POST /api/timetable` | add a train `{date, train_no, type, days, today_only, stops}` |
 | `PUT /api/timetable/{id}` | `{date, scope: day\|permanent, days?, type?, stops?}` |
 | `POST /api/timetable/{id}/reset` | back to the recorded timetable |
+| `POST /api/timetable/reset-all` | every recorded train back to its recorded timetable and run days |
 | `DELETE /api/timetable/{id}?date=` | remove an added train |
 | `POST /api/timetable/draft` | suggested times for `{type, dep, seqs}` |
 
