@@ -260,7 +260,7 @@ function renderGrid() {
           <span class="dot end"></span><b>${esc(t.terminus)}</b><span class="tm">${t.sched_end}</span>
         </div>
         <div class="pred">${t.has_forecast
-          ? `<span>Delay at final stop</span><b class="num">${sgn(t.predicted_final)} min</b>`
+          ? `<span>Predicted arrival</span><b class="num">${hm(t.stops[t.stops.length - 1].dep_min + t.predicted_final)} <small class="pdel">${sgn(t.predicted_final)} min</small></b>`
           : `<span>Awaiting delays</span><span class="await num">${t.reported}/${S.live.seed_len} reported</span>`}</div>
       </div></button>`;
   }).join("") || `<p class="empty">No trains run today. Switch one on in the timetable below, or add a new train.</p>`;
