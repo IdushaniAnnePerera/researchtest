@@ -80,10 +80,11 @@ class Engine:
             p = torch.expm1(reg.clamp(0.0, float(np.log1p(self.MAX_DELAY))))
         return p.clamp(0.0, self.MAX_DELAY)
 
-    def _day_tensors(self, df_day):
+    def _day_tensors(self, df_day, edges=None):
         df_day = df_day.reset_index(drop=True)
         local = {n: i for i, n in enumerate(df_day.node_id.values)}
-        e = self.E[self.E.src.isin(local) & self.E.dst.isin(local)]
+        E = self.E if edges is None else edges
+        e = E[E.src.isin(local) & E.dst.isin(local)]
         sc = self._scale(df_day)
         N = len(df_day)
 
@@ -166,6 +167,164 @@ class Engine:
                     .groupby("train_id").delay_min.shift(lag))
             dd[col] = sh.reindex(dd.index).fillna(0.0).values
         return dd
+
+    # ---------------- planned timetables ---------------------------------
+    TYPE_ID = {"slow": 0, "semi-express": 1, "express": 2}
+    HEADWAY_MAX = 15.0      # minutes; reproduces bundle/edges.parquet exactly
+
+    @staticmethod
+    def _hm2min(s):
+        h, m = str(s).split(":")
+        return int(h) * 60 + int(m)
+
+    def _frame(self, date, trains, delays):
+        """Model input rows for a planned day.
+
+        trains: [{id, type, train_no, stops:[{seq, station, arr, dep}]}]
+        delays: {id: [d0, d1, d2]} operator-entered delays at the first
+                SEED_LEN stops (None where not reported yet).
+
+        Features follow the bundle's definitions (verified identical on all
+        91 recorded days). Delays are only known at seed stops, so every
+        later stop starts at 0 and the rollout fills it in.
+        """
+        day0 = pd.Timestamp(date)
+        weekend = int(day0.dayofweek >= 5)
+        rows, nid = [], 0
+        for t in trains:
+            st = t["stops"]
+            seeds = list(delays.get(t["id"]) or [])
+            seeds += [None] * (self.SEED_LEN - len(seeds))
+            dep = [self._hm2min(s["dep"]) for s in st]
+            seed_last = dep[min(self.SEED_LEN, len(st)) - 1]
+            prev = [0.0, 0.0]
+            for k, s in enumerate(st):
+                seed = k < self.SEED_LEN
+                dl = float(seeds[k] or 0.0) if seed else 0.0
+                rows.append(dict(
+                    node_id=nid, record_date=day0, train_id=t["id"],
+                    train_no=t["train_no"], train_type=t["type"],
+                    stop_sequence=int(s["seq"]), station=s["station"], k=k,
+                    sched_arrival_ts=day0 + pd.Timedelta(minutes=self._hm2min(s["arr"])),
+                    sched_departure_ts=day0 + pd.Timedelta(minutes=dep[k]),
+                    delay_min=dl, is_seed=int(seed), obs_delay=dl if seed else 0.0,
+                    lag1=prev[0] if k >= 1 else 0.0, lag2=prev[1] if k >= 2 else 0.0,
+                    lag1_observed=int(k >= 1), lag2_observed=int(k >= 2),
+                    lead_min=float(dep[k] - seed_last) if not seed else 0.0,
+                    gap_prev=float(s["seq"] - st[k - 1]["seq"]) if k else 0.0,
+                    gap_prev_min=float(dep[k] - dep[k - 1]) if k else 0.0,
+                    pos_norm=(int(s["seq"]) - 1) / 37.0,
+                    sched_hour=dep[k] / 60.0, is_weekend=weekend,
+                    train_type_id=self.TYPE_ID[t["type"]]))
+                prev = [dl, prev[0]]
+                nid += 1
+        return pd.DataFrame(rows)
+
+    def _edges(self, dd):
+        """Running edges (consecutive stops) and headway edges.
+
+        Headway rule, reverse-engineered from the bundle and matching all
+        5,138 recorded headway edges: at every station s, place each train
+        by its departure time (linearly interpolated through stations it
+        runs past). For trains adjacent in that order and at most 15 min
+        apart, link the leader's last stop at or before s to the follower's
+        first stop after s; duplicate links keep the smallest gap.
+        """
+        src, dst, gap, et = [], [], [], []
+        g = dd.groupby("train_id", sort=False)
+        tracks = []
+        for _, r in g:
+            seq = r.stop_sequence.to_numpy()
+            t = ((r.sched_departure_ts - r.record_date).dt.total_seconds() / 60).to_numpy()
+            nodes = r.node_id.to_numpy()
+            src += list(nodes[:-1]); dst += list(nodes[1:])
+            gap += list(r.gap_prev_min.to_numpy()[1:]); et += [0] * (len(r) - 1)
+            tracks.append((seq, t, nodes))
+        hw = {}
+        for s in range(1, 39):
+            pts = []
+            for seq, t, nodes in tracks:
+                if s < seq[0] or s >= seq[-1]:
+                    continue
+                pts.append((float(np.interp(s, seq, t)), nodes[seq <= s][-1], nodes[seq > s][0]))
+            pts.sort()
+            for a, b in zip(pts, pts[1:]):
+                d = b[0] - a[0]
+                if 0 < d <= self.HEADWAY_MAX:
+                    k = (int(a[1]), int(b[2]))
+                    hw[k] = min(d, hw.get(k, 1e9))
+        for (a, b), d in hw.items():
+            src.append(a); dst.append(b); gap.append(d); et.append(1)
+        e = pd.DataFrame(dict(src=np.array(src, dtype="int64"), dst=np.array(dst, dtype="int64"),
+                              gap=np.array(gap, dtype="float64"), etype=np.array(et, dtype="int64")))
+        e["log_gap"] = np.log1p(e.gap)
+        return e
+
+    def plan(self, date, trains, delays):
+        """Forecast a planned day. Only trains whose first SEED_LEN delays have
+        all been reported get a forecast; the others are still in the graph
+        (assumed on time) because they interact through headway edges."""
+        trains = [t for t in trains if len(t["stops"]) > self.SEED_LEN]
+        if not trains:
+            return {}
+        dd = self._frame(date, trains, delays)
+        g = self._day_tensors(dd, self._edges(dd))
+        dd["pred"] = self._rollout(g).numpy()
+        out = {}
+        for tid, r in dd.groupby("train_id", sort=False):
+            seeds = (delays.get(tid) or [])[: self.SEED_LEN]
+            if len(seeds) < self.SEED_LEN or any(v is None for v in seeds):
+                continue
+            fc = []
+            for _, z in r.iterrows():
+                step = int(z.k) - self.SEED_LEN + 1
+                if step < 1:
+                    fc.append(None)
+                else:
+                    b = float(self.band.get(step, self.band.iloc[-1]))
+                    fc.append((round(float(z.pred), 1), round(b, 1)))
+            out[tid] = fc
+        return out
+
+    def running_ratio(self):
+        """Typical running time between two stops, per train type, as a
+        multiple of the all-stations (slow) time — for drafting timetables."""
+        if hasattr(self, "_ratio"):
+            return self._ratio
+        d = self.d.sort_values(["record_date", "train_id", "stop_sequence"])
+        rt = {r["seq"]: r["minutes"] for r in self.route()}
+        grp = d.groupby(["record_date", "train_id"])
+        d = d.assign(prev_seq=grp.stop_sequence.shift(),
+                     run=grp.sched_departure_ts.diff().dt.total_seconds() / 60)
+        d = d.dropna(subset=["prev_seq"])
+        base = d.stop_sequence.map(rt) - d.prev_seq.astype(int).map(rt)
+        d = d.assign(ratio=d.run / base.where(base > 0))
+        self._ratio = {str(k): round(float(v), 3) for k, v in
+                       d.groupby("train_type", observed=True).ratio.median().items()}
+        return self._ratio
+
+    def base_timetable(self):
+        """Each service's usual timetable and run days, from the recorded data.
+        A weekday counts as a run day when the service ran on at least 30%
+        of the recorded dates for that weekday."""
+        d = self.d
+        wd = (pd.Series(sorted(d.record_date.unique())).dt.dayofweek.value_counts())
+        out = {}
+        for tid, x in d.groupby("train_id"):
+            x = x.sort_values(["record_date", "stop_sequence"])
+            pat = x.groupby("record_date").apply(
+                lambda y: tuple(zip(y.stop_sequence, y.station,
+                                    y.sched_arrival_ts.dt.strftime("%H:%M"),
+                                    y.sched_departure_ts.dt.strftime("%H:%M"))),
+                include_groups=False)
+            usual = pat.value_counts().index[0]
+            ran = x.drop_duplicates("record_date").record_date.dt.dayofweek.value_counts()
+            days = [int(i) for i in range(7) if ran.get(i, 0) / wd.get(i, 1) >= 0.3]
+            out[str(tid)] = dict(
+                id=str(tid), train_no=str(x.train_no.iloc[-1]),
+                type=str(x.train_type.iloc[0]), days=days, custom=False,
+                stops=[dict(seq=int(a), station=str(b), arr=c, dep=e) for a, b, c, e in usual])
+        return out
 
     # ---------------- public API ----------------------------------------
     def dates(self):
