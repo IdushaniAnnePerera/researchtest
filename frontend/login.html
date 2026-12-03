@@ -100,7 +100,7 @@
   .field{position:relative;margin-bottom:18px}
   .field svg.ico{position:absolute;left:14px;top:50%;transform:translateY(-50%);
     color:var(--ink-500);pointer-events:none}
-  input[type=text],input[type=password]{
+  input[type=text],input[type=email],input[type=password]{
     width:100%;padding:13px 44px 13px 42px;border-radius:12px;
     background:var(--field);border:1px solid var(--field-edge);color:var(--white);
     font:inherit;font-size:15px;transition:border-color .15s, box-shadow .15s;
@@ -153,6 +153,25 @@
   .dot.ok{background:#3ccf8e;box-shadow:0 0 8px #3ccf8e}
   .dot.bad{background:var(--red-500)}
 
+  .forgot{margin:0 0 18px;font-size:13px;color:var(--ink-400)}
+  .alt{margin:18px 0 0;text-align:center;font-size:13.5px;color:var(--ink-200)}
+  .alt a,.forgot b{color:var(--white);font-weight:700}
+  .alt a{color:#ff8394;text-decoration:none}
+  .alt a:hover{text-decoration:underline}
+  .view{display:none}
+  .view.on{display:block}
+  .rules{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;
+    margin:-8px 0 18px;padding:0;font-size:12.5px;color:var(--ink-400)}
+  .rules li{display:flex;align-items:center;gap:7px}
+  .rules li i{flex:none;width:14px;height:14px;border-radius:50%;border:1.6px solid var(--ink-500);
+    display:grid;place-items:center;font-style:normal;font-size:9px;line-height:1}
+  .rules li.ok{color:#bff3da}
+  .rules li.ok i{border-color:#3ccf8e;background:#3ccf8e;color:#0a1430}
+  .rules li.ok i::before{content:"\2713";font-weight:900}
+  .ok-box{display:none;margin:0 0 18px;padding:12px 14px;border-radius:10px;font-size:13.5px;
+    background:rgba(60,207,142,.12);border:1px solid rgba(60,207,142,.45);color:#d4f8e6}
+  .ok-box.show{display:block}
+
   /* ---------- small screens: photo becomes the backdrop ---------- */
   @media (max-width:860px){
     .photo{width:100vw;opacity:.45;
@@ -195,23 +214,27 @@
       </div>
     </div>
 
+    <!-- ----------------------------------------------------- sign in -->
+    <div class="view on" id="v-signin">
     <h2>Welcome back</h2>
     <p class="sub">Sign in to open the forecasting console.</p>
 
+    <div class="ok-box" id="sent" role="status">Request sent. An administrator will approve your
+      account &mdash; sign in with this email once it is approved.</div>
     <div class="err" id="err" role="alert">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
            stroke-width="2" style="flex:none;margin-top:1px"><circle cx="12" cy="12" r="10"/>
         <path d="M12 7v6M12 17h.01"/></svg>
-      <span id="errtext"></span>
+      <span></span>
     </div>
 
-    <label for="username">Username</label>
+    <label for="email">Email address</label>
     <div class="field">
       <svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none"
-           stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/>
-        <path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
-      <input type="text" id="username" name="username" autocomplete="username"
-             placeholder="e.g. admin" required autofocus>
+           stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/>
+        <path d="M3 7l9 6 9-6"/></svg>
+      <input type="email" id="email" name="email" autocomplete="username"
+             placeholder="you@slt.com.lk" required autofocus>
     </div>
 
     <label for="password">Password</label>
@@ -221,7 +244,7 @@
         <path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
       <input type="password" id="password" name="password"
              autocomplete="current-password" placeholder="••••••••" required>
-      <button type="button" class="reveal" id="reveal" aria-label="Show password"
+      <button type="button" class="reveal" data-for="password" aria-label="Show password"
               aria-pressed="false">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/>
@@ -234,9 +257,77 @@
       <span class="caps" id="caps">Caps Lock is on</span>
     </div>
 
+    <p class="forgot">Forgot your password? <b>Ask an administrator.</b></p>
+
     <button class="submit" id="submit" type="submit">
-      <span class="spin" aria-hidden="true"></span><span id="btntext">Sign in</span>
+      <span class="spin" aria-hidden="true"></span><span class="btntext">Sign in</span>
     </button>
+
+    <p class="alt">Don't have an account? <a href="#request" id="to-request">Request access</a></p>
+    </div>
+
+    <!-- ---------------------------------------------- request access -->
+    <div class="view" id="v-request">
+    <h2>Request access</h2>
+    <p class="sub">An administrator approves new accounts.</p>
+    <div class="err" id="rerr" role="alert">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2" style="flex:none;margin-top:1px"><circle cx="12" cy="12" r="10"/>
+        <path d="M12 7v6M12 17h.01"/></svg>
+      <span></span>
+    </div>
+
+    <label for="r-name">Full name</label>
+    <div class="field">
+      <svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/>
+        <path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+      <input type="text" id="r-name" autocomplete="name" maxlength="80" placeholder="Full name">
+    </div>
+
+    <label for="r-email">Email address</label>
+    <div class="field">
+      <svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/>
+        <path d="M3 7l9 6 9-6"/></svg>
+      <input type="email" id="r-email" autocomplete="email" maxlength="120" placeholder="you@slt.com.lk">
+    </div>
+
+    <label for="r-pass">Password</label>
+    <div class="field">
+      <svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/>
+        <path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      <input type="password" id="r-pass" autocomplete="new-password" placeholder="••••••••"
+             aria-describedby="rules">
+      <button type="button" class="reveal" data-for="r-pass" aria-label="Show password"
+              aria-pressed="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/>
+          <circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <ul class="rules" id="rules">
+      <li data-rule="len"><i></i>At least 8 characters</li>
+      <li data-rule="case"><i></i>Upper and lower case</li>
+      <li data-rule="num"><i></i>A number</li>
+      <li data-rule="sym"><i></i>A symbol</li>
+    </ul>
+
+    <label for="r-pass2">Confirm password</label>
+    <div class="field">
+      <svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/>
+        <path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      <input type="password" id="r-pass2" autocomplete="new-password" placeholder="••••••••">
+    </div>
+
+    <button class="submit" id="r-submit" type="submit">
+      <span class="spin" aria-hidden="true"></span><span class="btntext">Request access</span>
+    </button>
+
+    <p class="alt">Already have an account? <a href="#signin" id="to-signin">Sign in</a></p>
+    </div>
 
     <div class="foot">
       <span><span class="dot" id="dot"></span><span id="status">Checking server&hellip;</span></span>
@@ -251,54 +342,107 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const form = $("form"), user = $("username"), pass = $("password");
+  const form = $("form");
+  const mode = () => ($("v-request").classList.contains("on") ? "request" : "signin");
 
-  function showError(text) {
-    $("errtext").textContent = text;
-    $("err").classList.add("show");
+  function showView(v) {
+    $("v-signin").classList.toggle("on", v !== "request");
+    $("v-request").classList.toggle("on", v === "request");
+    document.title = (v === "request" ? "Request access" : "Sign in") + " — SLR-GAT Delay Forecaster";
+    ["err", "rerr"].concat(v === "request" ? ["sent"] : []).forEach((id) => $(id).classList.remove("show"));
+    (v === "request" ? $("r-name") : $("email")).focus();
+  }
+  const fromHash = () => showView(location.hash === "#request" ? "request" : "signin");
+  window.addEventListener("hashchange", fromHash);
+  fromHash();
+
+  function showError(id, text) {
+    $(id).querySelector("span").textContent = text;
+    $(id).classList.add("show");
     form.classList.remove("shake"); void form.offsetWidth; form.classList.add("shake");
   }
 
-  $("reveal").addEventListener("click", () => {
-    const show = pass.type === "password";
-    pass.type = show ? "text" : "password";
-    $("reveal").setAttribute("aria-pressed", String(show));
-    $("reveal").setAttribute("aria-label", show ? "Hide password" : "Show password");
-    pass.focus();
-  });
+  document.querySelectorAll(".reveal").forEach((b) => b.addEventListener("click", () => {
+    const inp = $(b.dataset.for), show = inp.type === "password";
+    inp.type = show ? "text" : "password";
+    if (b.dataset.for === "r-pass") $("r-pass2").type = inp.type;
+    b.setAttribute("aria-pressed", String(show));
+    b.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    inp.focus();
+  }));
 
   const caps = (e) => $("caps").classList.toggle("on",
     !!(e.getModifierState && e.getModifierState("CapsLock")));
-  pass.addEventListener("keydown", caps); pass.addEventListener("keyup", caps);
+  $("password").addEventListener("keydown", caps); $("password").addEventListener("keyup", caps);
 
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    $("err").classList.remove("show");
-    if (!user.value.trim()) { showError("Enter your username."); user.focus(); return; }
-    if (!pass.value) { showError("Enter your password."); pass.focus(); return; }
+  // password rules, ticked as they are met (the server checks the same rules)
+  const RULES = { len: (p) => p.length >= 8, num: (p) => /\d/.test(p),
+                  case: (p) => /[a-z]/.test(p) && /[A-Z]/.test(p), sym: (p) => /[^A-Za-z0-9]/.test(p) };
+  const checkRules = () => {
+    const p = $("r-pass").value;
+    document.querySelectorAll("#rules li").forEach((li) => li.classList.toggle("ok", RULES[li.dataset.rule](p)));
+    return Object.values(RULES).every((f) => f(p));
+  };
+  $("r-pass").addEventListener("input", checkRules);
 
-    const btn = $("submit");
-    btn.disabled = true; btn.classList.add("busy"); $("btntext").textContent = "Signing in…";
+  function busy(btn, on, text) {
+    btn.disabled = on; btn.classList.toggle("busy", on);
+    btn.querySelector(".btntext").textContent = text;
+  }
+  async function post(url, body) {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+                                 body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail
+                               : Array.isArray(j.detail) ? "Please check the form and try again."
+                               : "Something went wrong. Please try again.");
+    return j;
+  }
+  const offline = (m) => (m === "Failed to fetch" ? "Cannot reach the server. Is the backend running?" : m);
+  const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+  async function signIn() {
+    const email = $("email").value.trim(), pass = $("password");
+    if (!EMAIL.test(email)) { showError("err", "Enter your email address."); $("email").focus(); return; }
+    if (!pass.value) { showError("err", "Enter your password."); pass.focus(); return; }
+    busy($("submit"), true, "Signing in…");
     try {
-      const r = await fetch("/api/auth/login", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: user.value.trim(), password: pass.value,
-                               remember: $("remember").checked }),
-      });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail
-                                 : "Sign-in failed. Please try again.");
-      $("btntext").textContent = "Welcome";
+      await post("/api/auth/login", { email, password: pass.value, remember: $("remember").checked });
+      $("submit").querySelector(".btntext").textContent = "Welcome";
       location.replace("/");
     } catch (err) {
-      showError(err.message === "Failed to fetch"
-        ? "Cannot reach the server. Is the backend running?" : err.message);
-      pass.select();
-      btn.disabled = false; btn.classList.remove("busy"); $("btntext").textContent = "Sign in";
+      showError("err", offline(err.message)); pass.select();
+      busy($("submit"), false, "Sign in");
     }
+  }
+
+  async function requestAccess() {
+    const name = $("r-name").value.trim(), email = $("r-email").value.trim();
+    if (name.length < 2) { showError("rerr", "Enter your full name."); $("r-name").focus(); return; }
+    if (!EMAIL.test(email)) { showError("rerr", "Enter a valid email address."); $("r-email").focus(); return; }
+    if (!checkRules()) { showError("rerr", "Choose a password that meets all four rules."); $("r-pass").focus(); return; }
+    if ($("r-pass").value !== $("r-pass2").value) { showError("rerr", "The passwords do not match."); $("r-pass2").focus(); return; }
+    busy($("r-submit"), true, "Sending…");
+    try {
+      await post("/api/auth/request", { name, email, password: $("r-pass").value });
+      ["r-name", "r-email", "r-pass", "r-pass2"].forEach((id) => ($(id).value = ""));
+      checkRules();
+      $("email").value = email;
+      location.hash = "#signin";
+      $("sent").classList.add("show");
+      $("password").focus();
+    } catch (err) {
+      showError("rerr", offline(err.message));
+    } finally { busy($("r-submit"), false, "Request access"); }
+  }
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    ["err", "rerr"].forEach((id) => $(id).classList.remove("show"));
+    (mode() === "request" ? requestAccess : signIn)();
   });
 
-  // model/server status indicator
+  // server status indicator
   fetch("/api/auth/me").then((r) => {
     if (r.ok) { location.replace("/"); return; }
     $("dot").className = "dot ok"; $("status").textContent = "Server online";

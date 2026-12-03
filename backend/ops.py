@@ -274,6 +274,27 @@ class Ops:
             d["delays"] = {}
             self._save_day(date, d)
 
+    # ------------------------------------------------------ operated days
+    def operated(self, until):
+        """Days run on this dashboard after the recorded data, up to `until`
+        (the dashboard's date): every train that had a forecast, with its
+        predicted delay at the final stop. Same shape as Engine.history runs."""
+        self._day_path(until)                           # validates the date
+        last_rec = max(self.e.dates())
+        runs, days = [], []
+        for p in sorted((self.dir / "days").glob("*.json")):
+            date = p.stem
+            if not (last_rec < date <= until):
+                continue
+            if not json.loads(p.read_text("utf-8")).get("delays"):
+                continue
+            days.append(date)
+            for t in self.live(date)["trains"]:
+                if t["has_forecast"]:
+                    runs.append(dict(date=date, train_id=t["train_id"], train_no=t["train_no"],
+                                     type=t["type"], final=t["predicted_final"], forecast=True))
+        return dict(recorded_until=last_rec, until=until, days=days, runs=runs)
+
     # ------------------------------------------------------------- live
     def live(self, date):
         """Every service in the timetable for `date`, whether it runs, its

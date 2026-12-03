@@ -180,7 +180,8 @@ async function reportPDF() {
   const text = (s, x, yy, o = {}) => doc.text(ascii(s), x, yy, o);
   const need = (h) => { if (y + h > PH - 16) { doc.addPage(); y = M; } };
   const h2 = (s, sub) => { need(16); doc.setFont("helvetica", "bold"); doc.setFontSize(12.5); color(RC.ink); text(s, M, y + 5);
-    if (sub) { doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); color(RC.muted); text(sub, M, y + 10); y += 13; } else y += 9; };
+    if (sub) { doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); color(RC.muted);
+      const ls = doc.splitTextToSize(ascii(sub), CW); ls.forEach((l, k) => text(l, M, y + 10 + k * 3.8)); y += 13 + (ls.length - 1) * 3.8; } else y += 9; };
   const section = async (title, sub, svg) => { const p = await svgToPng(svg), h = (CW * p.h) / p.w; need(h + 18); h2(title, sub);
     doc.addImage(p.url, "JPEG", M, y, CW, h); y += h + 5; };
   const table = (cols, rows, widths, opt = {}) => {
@@ -243,7 +244,7 @@ async function reportPDF() {
   await section("Delay by service type", "Average delay at the final stop: today's forecast vs. the recorded average (minutes).", chartTypes(D));
   await section("Delay hotspots", "Sections where trains lose the most time: average minutes gained per run (recorded days).", chartHot(D));
   await section("Forecast confidence by distance", "Measured forecast error grows the further ahead the model looks.", chartBand(D));
-  h2("Service reliability", "Each service across the recorded days, least punctual first.");
+  h2("Service reliability", D.relNote);
   table(["Service", "Type", "Runs", "On time", "Critical", "Avg final", "90% within", "Worst"],
     D.rel.map((r) => [{ v: r.no, b: 1 }, r.type, r.n, { v: r.ot + "%", c: r.ot >= 70 ? RC.ok : r.ot >= 40 ? RC.warn : RC.crit, b: 1 },
       r.crit + "%", `${num(r.avg)} min`, `${num(r.p90)} min`, `${num(r.worst)} min`]), [28, 28, 16, 20, 20, 24, 24, CW - 160]);

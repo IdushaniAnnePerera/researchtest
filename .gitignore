@@ -12,3 +12,5 @@ backend/revoked.json
 
 # live operations state (timetable edits, reported delays)
 backend/state/
+backend/requests.json
+backend/*.tmp
