@@ -336,6 +336,37 @@
     .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   }
   @media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+
+  /* ---------------- prediction history ---------------- */
+  .hbar{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px}
+  .hbar label{display:flex;flex-direction:column;gap:5px;font-size:11.5px;font-weight:700;letter-spacing:.05em;
+    text-transform:uppercase;color:var(--muted)}
+  .hbar .in{width:auto;min-width:220px;text-transform:none;letter-spacing:0;font-weight:500}
+  .hwhen{font-size:15px;font-weight:700}
+  .hwhen small{display:block;font-size:12px;font-weight:500;color:var(--muted)}
+  .hk{grid-template-columns:repeat(4,minmax(0,1fr))!important;margin:12px 0 14px!important}
+  .vleg{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--ink2);margin-top:10px}
+  .vleg span{display:inline-flex;align-items:center;gap:7px}
+  .vleg svg{flex:none}
+  .viz{position:relative}
+  .viz svg{width:100%;height:auto;display:block}
+  .vtip{position:absolute;pointer-events:none;z-index:5;min-width:170px;padding:9px 11px;border-radius:10px;
+    background:#0a1129;border:1px solid var(--line2);box-shadow:0 10px 24px -10px #000;font-size:12px;
+    line-height:1.45;display:none}
+  .vtip b{font-size:13px}
+  .vtip .r{display:flex;justify-content:space-between;gap:14px}
+  .vtip .r span{color:var(--muted)}
+  .toggles{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--ink2);margin-bottom:8px}
+  .toggles label{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+  .vals{margin-top:12px}
+  .vals summary{cursor:pointer;color:var(--muted);font-size:12.5px}
+  .vals td,.vals th{padding:6px 8px;font-size:12.5px}
+  .fx{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:10px 0 6px}
+  .fx .cell{padding:14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.02)}
+  .fx .cell h4{margin:0 0 8px;font-size:13px}
+  .fx .cell .big{font-size:24px;font-weight:750;letter-spacing:-.02em}
+  .fx .cell .sm{font-size:12px;color:var(--muted)}
+  @media (max-width:900px){.hk{grid-template-columns:repeat(2,minmax(0,1fr))!important}.fx{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -352,6 +383,9 @@
     </div>
 
     <nav class="nav" id="nav">
+      <a href="#history" data-page="history" data-tip="Prediction history">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg>
+        <span class="lbl">Prediction history</span></a>
       <a href="#summary" data-page="summary" data-tip="Summary">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
         <span class="lbl">Summary</span></a>
@@ -397,6 +431,46 @@
     <div class="banner" id="banner"></div>
 
     <div class="content">
+      <!-- ================= PREDICTION HISTORY ================= -->
+      <section class="page" id="page-history">
+        <div class="hbar">
+          <label>Recorded day<select class="in" id="h-date"></select></label>
+          <div class="hwhen" id="h-when"></div>
+        </div>
+
+        <div class="card">
+          <h3>Replay: what the model predicted vs. what happened</h3>
+          <p class="hint">A real day from the recorded data. The model is given the delays actually observed at the first
+            <span class="seedn">3</span> stops (the seeds) and forecasts the rest of the route. It is compared with what really happened and with
+            persistence, the simple baseline that assumes the train stays as late as it was at the last seed.</p>
+          <div class="tabs" id="h-tabs"></div>
+          <div class="kpis hk" id="h-kpis"></div>
+          <div class="viz" id="h-replay"></div>
+          <div class="vleg" id="h-rleg"></div>
+          <p class="note" id="h-rnote" style="margin:10px 0 0"></p>
+          <details class="vals"><summary>Show the values as a table</summary><div class="scroll-x"><table id="h-rtbl"></table></div></details>
+        </div>
+
+        <div class="card" style="margin-top:18px">
+          <h3>Time&ndash;distance diagram</h3>
+          <p class="hint">Every Tier A train that day as a line: time across, distance from Colombo Fort down. Steeper means slower;
+            lines that come close are trains near each other on the same section &mdash; which is what the model&rsquo;s headway links encode.
+            Colour shows the service type; each line is labelled with its train number. Hover a line for details.</p>
+          <div class="toggles">
+            <label><input type="checkbox" id="h-links" checked> Headway links (model graph)</label>
+            <label><input type="checkbox" id="h-tierb"> Show Tier B services</label>
+          </div>
+          <div class="viz" id="h-diagram"></div>
+          <div class="vleg" id="h-dleg"></div>
+        </div>
+
+        <div class="card" style="margin-top:18px" id="h-fxcard">
+          <h3>Does adding a train change the other trains&rsquo; predictions?</h3>
+          <p class="hint" id="h-fxhint"></p>
+          <div id="h-fx"></div>
+        </div>
+      </section>
+
       <!-- ================= SUMMARY ================= -->
       <section class="page" id="page-summary">
         <div class="kpis" id="kpis"></div>
@@ -560,7 +634,7 @@
               </div>
               <p class="note" id="s-rule" style="margin:0"></p>
               <label>Open on page<select class="in" id="s-home">
-                <option value="summary">Summary</option><option value="trains">Trains</option>
+                <option value="history">Prediction history</option><option value="summary">Summary</option><option value="trains">Trains</option>
                 <option value="map">Map</option><option value="insights">Insights</option></select></label>
               <div class="msg" id="s-msg"></div>
               <div><button class="btn red" id="s-save" type="button">Save settings</button></div>
@@ -597,7 +671,7 @@
 </div>
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/app.js?v=9"></script>
-<script src="/static/report.js?v=9"></script>
+<script src="/static/app.js?v=10"></script>
+<script src="/static/report.js?v=10"></script>
 </body>
 </html>

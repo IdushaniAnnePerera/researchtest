@@ -26,6 +26,14 @@ when 25 minutes was injected into train 1168, and only 7 of 90 other-train
 stops were connected by a headway edge at all. There is no cross-service
 cascade to display on this corridor.
 
+> **Re-measured with this app (Dec 2026) — does not reproduce.** Injecting +25
+> min into 1168's seeds on each of its 73 recorded days moves the other
+> services' forecasts by 0.56 min on average and up to 3.2 min, with the
+> deployed bundle. Most of that is not headway propagation: the model's
+> `torch_geometric.nn.LayerNorm` runs in its default `mode="graph"`, which
+> normalises every node of a day together, so any change to one train shifts
+> all of them. See *Adding a train* below.
+
 ---
 
 ## Running it
@@ -226,6 +234,38 @@ thesis tables.
 
 ---
 
+## Prediction history (landing page)
+
+**Replay** — a recorded day and evening; for the chosen train: the 3 seeds,
+the model forecast with its band, the actual delay and the persistence
+baseline on one chart, with MAE and skill. **Time–distance diagram** — every
+Tier A train (1169, 1035, 1164, 1168, 1037) as a line, distance from Colombo
+Fort against time: scheduled thin grey, forecast solid, actual dashed, the
+model's headway edges dotted. Lines are coloured by service type, not per
+train: five hues cannot pass the colour-blind checks when lines cross, so
+identity comes from the train-number labels.
+
+### Adding a train — measured
+
+`backend/measure_added_train.py` → `frontend/data/added-train.json`. On all 91
+recorded days each train in turn was removed and added back (604 cases) through
+the dashboard's own path (`Engine.plan`: timetable → headway edges → rollout),
+every other train seeded with its real delays. Max move per other train:
+
+| added train | avg | linked by headway: avg / max | not linked: avg / max | moved > 1 min |
+|---|---|---|---|---|
+| no delays reported (on time) | 0.25 | 0.50 / 3.5 | 0.15 / 1.5 | 4% |
+| real delays reported | 0.27 | 0.52 / 4.4 | 0.16 / 4.1 | 5% |
+| 20 min late (stress) | 0.75 | 0.96 / 6.3 | 0.67 / 2.9 | 23% |
+
+A third run keeps the added train in the graph with no headway links, which
+splits the move: presence alone (graph-wide LayerNorm) 0.19 min average,
+rising to 0.63 when the added train is late; the headway links add 0.47 min
+for linked trains and 0.08 for the rest (two-hop). The largest moves are
+1037 (express, overtakes) acting on 1168.
+
+---
+
 ## A limitation the UI surfaces honestly
 
 The model's per-stop increment is **near independent of the train's current
@@ -257,6 +297,7 @@ backend/
   model_def.py   GNN + Head, ported verbatim from NB06 Cell 3
   engine.py      bundle loading, graph build, causal rollout
   main.py        FastAPI
+  measure_added_train.py   the "adding a train" measurement
   auth.py        users, password hashing, signed session cookies
   ops.py         live state: timetable, day plans, reported delays
   state/         created at run time (git-ignored)
