@@ -331,6 +331,14 @@ class Engine:
     def dates(self):
         return [str(x)[:10] for x in sorted(self.d.record_date.unique())]
 
+    def day_index(self):
+        """Every recorded date with how many services, and Tier A services, ran."""
+        g = (self.d.drop_duplicates(["record_date", "train_id"])
+                   .groupby("record_date").agg(trains=("train_id", "size"),
+                                               tier_a=("tier", lambda t: int((t == "A").sum()))))
+        return [dict(date=str(d)[:10], trains=int(r.trains), tier_a=int(r.tier_a))
+                for d, r in g.iterrows()]
+
     def services(self, date):
         dd = self.d[self.d.record_date == pd.Timestamp(date)]
         if not len(dd):
@@ -451,7 +459,15 @@ class Engine:
                                     if s["forecast"] is not None), default=pred_final),
                 stops=stops))
         trains.sort(key=lambda t: t["start_min"])
-        out = dict(date=key, seed_len=self.SEED_LEN, trains=trains)
+
+        # the model's headway edges that day: leader's stop -> follower's stop
+        at = dd.set_index("node_id")[["train_id", "stop_sequence"]]
+        hw = self.E[(self.E.etype == 1) & self.E.src.isin(at.index) & self.E.dst.isin(at.index)]
+        headway = [dict(a=str(at.train_id[s]), a_seq=int(at.stop_sequence[s]),
+                        b=str(at.train_id[t]), b_seq=int(at.stop_sequence[t]),
+                        gap=round(float(g), 1))
+                   for s, t, g in zip(hw.src, hw.dst, hw.gap)]
+        out = dict(date=key, seed_len=self.SEED_LEN, trains=trains, headway=headway)
         cache[key] = out
         return out
 

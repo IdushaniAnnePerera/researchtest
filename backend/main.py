@@ -19,6 +19,7 @@ Endpoints
     POST /api/timetable/reset-all       every recorded train back to its recorded timetable
     DELETE /api/timetable/{id}          remove an added train
     POST /api/timetable/draft           suggested times for a stop pattern
+    GET  /api/history/days              recorded dates with Tier A counts (Prediction history)
     GET  /api/history/operated          forecast outcomes of days run on this dashboard
     POST /api/auth/login                {email, password, remember}
     POST /api/auth/request              {name, email, password}  ask for an account
@@ -262,6 +263,11 @@ def day(date: str = Query(..., description="YYYY-MM-DD")):
         return _engine().day(date)
     except ValueError as exc:
         raise HTTPException(404, str(exc))
+
+
+@app.get("/api/history/days")
+def history_days():
+    return _engine().day_index()
 
 
 @app.get("/api/route")
