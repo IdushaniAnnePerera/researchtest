@@ -21,14 +21,12 @@ const store = {
 const S = {
   info: null, route: null, hist: null, live: null, liveKey: "", date: null,
   sel: new Set(), touched: false, focus: null, page: null, lastMin: -1,
-  cfg: Object.assign({ ontime: 5, crit: 15, home: "history" }, store.get("cfg", {})),
+  cfg: Object.assign({ ontime: 5, crit: 15, home: "summary" }, store.get("cfg", {})),
   clock: Object.assign({ mode: "live", start: 930, speed: 10, at: 930, t0: 0, paused: false }, store.get("clock", {})),
   draft: null, editing: null, me: null, opr: null, oprKey: "",
   q: { no: "", time: "", day: "today" },          // Trains page search
   h: { days: null, date: null, day: null, train: null, fx: undefined, links: true, tierb: false },
 };
-/* v2: Prediction history (Replay) became the landing page */
-if (!S.cfg.v) { S.cfg.home = "history"; S.cfg.v = 2; store.set("cfg", S.cfg); }
 
 /* ------------------------------------------------------------------ api */
 async function api(path, body, method) {
@@ -1060,7 +1058,7 @@ $("c-clear").onclick = async () => {
 $("s-save").onclick = () => {
   const o = parseFloat($("s-ontime").value), c = parseFloat($("s-crit").value), m = $("s-msg");
   if (!(o >= 0) || !(c > o)) { m.className = "msg err"; m.textContent = "Critical must be greater than the on-time limit."; return; }
-  S.cfg = { ontime: o, crit: c, home: $("s-home").value, v: 2 }; store.set("cfg", S.cfg);
+  S.cfg = { ontime: o, crit: c, home: $("s-home").value }; store.set("cfg", S.cfg);
   $("s-rule").textContent = ruleText();
   m.className = "msg ok"; m.textContent = "Saved.";
 };

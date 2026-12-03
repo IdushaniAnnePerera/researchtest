@@ -234,7 +234,7 @@ thesis tables.
 
 ---
 
-## Prediction history (landing page)
+## Prediction history
 
 **Replay** — a recorded day and evening; for the chosen train: the 3 seeds,
 the model forecast with its band, the actual delay and the persistence
