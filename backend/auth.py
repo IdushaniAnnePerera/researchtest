@@ -3,7 +3,7 @@
 Accounts are keyed by email address and live in ``backend/users.json``
 (name, role and a salted PBKDF2-SHA256 hash). On first start, if that file does
 not exist, one administrator is created from ``SLRGAT_ADMIN_EMAIL`` /
-``SLRGAT_ADMIN_PASSWORD`` (default ``admin@slt.com.lk`` / ``railway123`` —
+``SLRGAT_ADMIN_PASSWORD`` (default ``admin@slr.lk`` / ``railway123`` —
 change it). An older file keyed by username is migrated on start.
 
 New people ask for an account on the sign-in page ("Request access"); the
@@ -40,7 +40,7 @@ USERS_FILE = Path(os.environ.get("SLRGAT_USERS", HERE / "users.json"))
 SECRET_FILE = HERE / ".secret"
 REVOKED_FILE = HERE / "revoked.json"     # signed-out sessions, until they expire
 REQUESTS_FILE = HERE / "requests.json"   # access requests awaiting approval
-DEFAULT_ADMIN = "admin@slt.com.lk"
+DEFAULT_ADMIN = "admin@slr.lk"
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 COOKIE = "slrgat_session"
@@ -134,10 +134,13 @@ def _migrate() -> None:
                 changed = True
                 email = key if "@" in key else (
                     os.environ.get("SLRGAT_ADMIN_EMAIL", DEFAULT_ADMIN) if key == "admin"
-                    else f"{key}@slt.com.lk")
+                    else f"{key}@slr.lk")
                 out[norm_email(email)] = dict(name="Administrator" if key == "admin" else key.title(), hash=v,
                                               role="admin" if key == "admin" else "user",
                                               created=int(time.time()))
+            elif key == "admin@slt.com.lk" and DEFAULT_ADMIN not in users:
+                out[DEFAULT_ADMIN] = v          # the earlier default address
+                changed = True
             else:
                 out[key] = v
         if changed:

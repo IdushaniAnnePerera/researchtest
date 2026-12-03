@@ -49,10 +49,10 @@ The bundle path can be overridden with `SLRGAT_BUNDLE=/path/to/09_deploy`.
 
 The first page is a login screen (`/login`); people sign in with their
 **email address**. The dashboard and every `/api` route require a session. On
-first start an administrator is created: **`admin@slt.com.lk` / `railway123`**
+first start an administrator is created: **`admin@slr.lk` / `railway123`**
 — or set `SLRGAT_ADMIN_EMAIL` and `SLRGAT_ADMIN_PASSWORD` before the first
 run. An older `users.json` keyed by username is migrated on start (`admin`
-becomes `admin@slt.com.lk`).
+becomes `admin@slr.lk`).
 
 New people click **Request access** on the sign-in page (full name, email,
 password with at least 8 characters, upper and lower case, a number and a
