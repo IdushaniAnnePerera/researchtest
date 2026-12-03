@@ -23,7 +23,8 @@ const S = {
   sel: new Set(), touched: false, focus: null, page: null, lastMin: -1,
   cfg: Object.assign({ ontime: 5, crit: 15, home: "summary" }, store.get("cfg", {})),
   clock: Object.assign({ mode: "live", start: 930, speed: 10, at: 930, t0: 0, paused: false }, store.get("clock", {})),
-  draft: null, editing: null,
+  draft: null, editing: null, me: null, opr: null, oprKey: "",
+  q: { no: "", time: "", day: "today" },          // Trains page search
 };
 
 /* ------------------------------------------------------------------ api */
@@ -78,8 +79,14 @@ function tick() {
   $("clk").textContent = `${hm(f)}:${String(sec).padStart(2, "0")}`;
   const m = $("clkmode"); m.className = "live " + (c.mode === "demo" ? "demo" : "on");
   m.innerHTML = c.mode === "demo" ? `<i></i>DEMO ×${c.speed}${c.paused ? " · PAUSED" : ""}` : "<i></i>LIVE";
-  if (todayISO() !== S.date && S.date) { S.date = todayISO(); loadLive(); return; }
+  if (todayISO() !== S.date && S.date) { newDay(); return; }
   if (Math.floor(f) !== S.lastMin) { S.lastMin = Math.floor(f); onMinute(); }
+}
+/* a new calendar day starts with a clean slate: nothing selected, empty report boxes */
+function newDay() {
+  S.date = todayISO(); S.sel = new Set(); S.touched = false; S.focus = null;
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  loadLive();
 }
 function onMinute() {
   if (!S.live) return;
@@ -146,6 +153,7 @@ function setLive(r) {
   if (first || !S.touched) S.sel = activeIds();
   S.sel = new Set([...S.sel].filter((id) => ids.has(id)));
   document.querySelectorAll(".seedn").forEach((e) => (e.textContent = r.seed_len));
+  if (r.weekday !== S.wd) { S.wd = r.weekday; fillDays(); }
   return true;
 }
 async function loadLive() {
@@ -232,25 +240,73 @@ function openTrain(id) {
 /* ============================================================= TRAINS */
 function renderTrains() { renderGrid(); if (!busy()) { renderDetail(); renderTT(); } }
 
+/* ---- search: train number, time, and day of the week (usual schedule) */
+const WDL1 = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const qDay = () => (S.q.day === "today" || !S.live || +S.q.day === S.live.weekday ? null : +S.q.day);
+const qActive = () => !!(S.q.no || S.q.time || qDay() !== null);
+const SOON = 30;    // a time search also finds trains departing up to 30 min later
+function matchQ(t) {
+  if (S.q.no && !t.train_no.toLowerCase().includes(S.q.no.toLowerCase())) return false;
+  if (S.q.time) { const m = toMin(S.q.time); if (!(t.start_min <= m + SOON && m <= t.end_min)) return false; }
+  return true;
+}
+const byTime = (a, b) => S.q.time ? Math.abs(a.start_min - toMin(S.q.time)) - Math.abs(b.start_min - toMin(S.q.time)) : a.start_min - b.start_min;
+function fillDays() {
+  const wd = S.live.weekday;
+  if (S.q.day !== "today" && +S.q.day === wd) S.q.day = "today";
+  $("q-day").innerHTML = `<option value="today">Today (${WDL1[wd]})</option>` +
+    WDL1.map((d, i) => i === wd ? "" : `<option value="${i}">${d}s</option>`).join("");
+  $("q-day").value = S.q.day;
+}
+function initSearch() {
+  const go = () => { S.q = { no: $("q-no").value.trim(), time: $("q-time").value, day: $("q-day").value }; renderGrid(); renderTT(); };
+  $("q-no").addEventListener("input", go); $("q-time").addEventListener("input", go); $("q-day").addEventListener("change", go);
+  $("q-clear").onclick = () => { $("q-no").value = ""; $("q-time").value = ""; $("q-day").value = "today"; go(); };
+}
+
 function renderGrid() {
-  const T = nowMin(), tr = running(), act = activeIds();
-  $("tcount").textContent = `${tr.length} trains today · ${S.sel.size} selected`;
-  if (act.size) $("tnote").textContent = `— ${act.size} running or departing within the hour at ${hm(T)}`;
-  else {
-    const next = tr.filter((t) => t.start_min > T).sort((a, b) => a.start_min - b.start_min)[0];
-    $("tnote").textContent = `— no trains around ${hm(T)}` + (next ? `; next departure ${next.sched_start} (${next.train_no})` : "");
+  const T = nowMin(), tr = running(), act = activeIds(), day = qDay();
+  $("q-clear").disabled = !qActive();
+  if (day !== null) return renderDayGrid(day);
+  const shown = tr.filter(matchQ).sort(byTime);
+  if (qActive()) {
+    $("tcount").textContent = `${shown.length} of ${tr.length} trains today match`;
+    $("tnote").textContent = [S.q.no && `number “${S.q.no}”`,
+      S.q.time && `on the line at ${S.q.time} or departing by ${hm(toMin(S.q.time) + SOON)}`].filter(Boolean).join(" · ");
+  } else {
+    $("tcount").textContent = `${tr.length} trains today · ${S.sel.size} selected`;
+    if (act.size) $("tnote").textContent = `— ${act.size} running or departing within the hour at ${hm(T)}`;
+    else {
+      const next = tr.filter((t) => t.start_min > T).sort((a, b) => a.start_min - b.start_min)[0];
+      $("tnote").textContent = `— no trains around ${hm(T)}` + (next ? `; next departure ${next.sched_start} (${next.train_no})` : "");
+    }
   }
-  $("tgrid").innerHTML = tr.map((t) => {
+  $("tgrid").innerHTML = shown.map((t) => {
     const st = trainState(t, T), sel = S.sel.has(t.train_id);
     const stTxt = st.k === "run" ? `Running · ${t.reported ? sgn(st.delay) + " min" : "no report"}`
       : st.k === "pre" ? (st.mins <= 60 ? `Departs in ${st.mins} min` : `Departs ${hm(st.start)}`) : "Arrived";
-    const img = t.image ? `url('/static/img/trains/${esc(t.image)}'),` : "";
     const flag = t.custom ? "New" : t.changed_today ? "Changed today" : "";
     return `<button class="tbox${sel ? " sel" : ""}" type="button" data-id="${esc(t.train_id)}" aria-pressed="${sel}">
-      <div class="ph" style="background-image:${img}url('/static/img/${TYPE_IMG[t.type] || "express"}.jpg')">
+      ${boxTop(t, flag, `<span class="st ${st.k === "run" ? "run" : ""}"><i></i>${stTxt}</span>`)}
+        <div class="pred">${t.has_forecast
+          ? `<span>Predicted arrival</span><b class="num">${hm(t.stops[t.stops.length - 1].dep_min + t.predicted_final)} <small class="pdel">${sgn(t.predicted_final)} min</small></b>`
+          : `<span>Awaiting delays</span><span class="await num">${t.reported}/${S.live.seed_len} reported</span>`}</div>
+      </div></button>`;
+  }).join("") || (qActive() ? `<p class="empty">No train today matches your search.</p>`
+    : `<p class="empty">No trains run today. Switch one on in the timetable below, or add a new train.</p>`);
+  $("tgrid").querySelectorAll(".tbox").forEach((b) => (b.onclick = () => {
+    const id = b.dataset.id; S.touched = true;
+    if (S.sel.has(id)) { S.sel.delete(id); if (S.focus === id) S.focus = null; } else { S.sel.add(id); S.focus = id; }
+    renderGrid(); renderDetail();
+  }));
+}
+/* photo, number and route: shared by today's boxes and the weekday view */
+function boxTop(t, flag, status) {
+  const img = t.image ? `url('/static/img/trains/${esc(t.image)}'),` : "";
+  return `<div class="ph" style="background-image:${img}url('/static/img/${TYPE_IMG[t.type] || "express"}.jpg')">
         <span class="badge">${esc(t.type)}</span>${flag ? `<span class="flag">${flag}</span>` : ""}
         <span class="tick"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></span>
-        <span class="st ${st.k === "run" ? "run" : ""}"><i></i>${stTxt}</span>
+        ${status}
       </div>
       <div class="bd">
         <div class="no num">${esc(t.train_no)}<small>${t.n_stops} stops</small></div>
@@ -258,17 +314,20 @@ function renderGrid() {
           <span class="dot"></span><b>${esc(t.origin)}</b><span class="tm">${t.sched_start}</span>
           <span class="ln"></span><span></span><span></span>
           <span class="dot end"></span><b>${esc(t.terminus)}</b><span class="tm">${t.sched_end}</span>
-        </div>
-        <div class="pred">${t.has_forecast
-          ? `<span>Predicted arrival</span><b class="num">${hm(t.stops[t.stops.length - 1].dep_min + t.predicted_final)} <small class="pdel">${sgn(t.predicted_final)} min</small></b>`
-          : `<span>Awaiting delays</span><span class="await num">${t.reported}/${S.live.seed_len} reported</span>`}</div>
-      </div></button>`;
-  }).join("") || `<p class="empty">No trains run today. Switch one on in the timetable below, or add a new train.</p>`;
-  $("tgrid").querySelectorAll(".tbox").forEach((b) => (b.onclick = () => {
-    const id = b.dataset.id; S.touched = true;
-    if (S.sel.has(id)) { S.sel.delete(id); if (S.focus === id) S.focus = null; } else { S.sel.add(id); S.focus = id; }
-    renderGrid(); renderDetail();
-  }));
+        </div>`;
+}
+/* another weekday: the trains whose usual weekly schedule includes that day */
+function renderDayGrid(day) {
+  const all = S.live.trains.filter((t) => t.days.includes(day)), shown = all.filter(matchQ).sort(byTime);
+  $("tcount").textContent = `${shown.length}${shown.length !== all.length ? ` of ${all.length}` : ""} trains usually run on ${WDL1[day]}s`;
+  $("tnote").textContent = "— from the weekly timetable; reports and forecasts are for today only";
+  $("tgrid").innerHTML = shown.map((t) => {
+    const rec = t.record ? `${t.record[day][0]} of ${t.record[day][1]} ${WDL1[day]}s` : "added here";
+    return `<div class="tbox other">
+      ${boxTop(t, t.custom ? "New" : "", `<span class="st"><i></i>Runs ${WDL1[day]}s</span>`)}
+        <div class="pred"><span>${t.record ? "Ran on (recorded)" : "Usual schedule"}</span><span class="await num">${rec}</span></div>
+      </div></div>`;
+  }).join("") || `<p class="empty">No train ${S.q.no || S.q.time ? "matching your search " : ""}usually runs on ${WDL1[day]}s.</p>`;
 }
 
 function renderDetail() {
@@ -356,7 +415,8 @@ function lineChart(st) {
 const WDL = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
 const dayTip = (t, i) => t.record ? `${WDL[i]}: ran on ${t.record[i][0]} of ${t.record[i][1]} recorded ${WDL[i]}` : WDL[i];
 function renderTT() {
-  const all = [...S.live.trains].sort((a, b) => a.start_min - b.start_min), wd = S.live.weekday;
+  const day = qDay(), wd = S.live.weekday, every = S.live.trains;
+  const all = every.filter((t) => matchQ(t) && (day === null || t.days.includes(day))).sort((a, b) => a.start_min - b.start_min);
   $("ttbl").innerHTML = `<tr><th>Train</th><th>Type</th><th>Route</th><th>Stops</th><th>Runs every</th><th>Today (${WD[wd]})</th><th></th></tr>`
     + all.map((t) => `<tr data-id="${esc(t.train_id)}">
       <td class="tno num">${esc(t.train_no)}${t.custom ? ' <span class="chip type">new</span>' : ""}</td>
@@ -367,7 +427,8 @@ function renderTT() {
       <td><button type="button" class="switch${t.runs ? " on" : ""}" data-run="${t.runs ? 0 : 1}" aria-pressed="${t.runs}"><i></i>${t.runs ? "Runs" : "Not running"}</button></td>
       <td style="white-space:nowrap"><button class="linkbtn" type="button" data-edit>Edit stops &amp; times</button>
         ${t.custom ? ` · <button class="linkbtn danger" type="button" data-del>Delete</button>`
-          : (t.edited || t.changed_today) ? ` · <button class="linkbtn danger" type="button" data-reset>Restore</button>` : ""}</td></tr>`).join("");
+          : (t.edited || t.changed_today) ? ` · <button class="linkbtn danger" type="button" data-reset>Restore</button>` : ""}</td></tr>`).join("")
+    + (all.length ? "" : `<tr><td colspan="7" class="note">No train matches your search.</td></tr>`);
   $("ttbl").querySelectorAll("tr[data-id]").forEach((row) => {
     const id = row.dataset.id, t = byId(id);
     row.querySelectorAll("[data-day]").forEach((b) => (b.onclick = async () => {
@@ -387,8 +448,8 @@ function renderTT() {
   });
   const changed = S.live.trains.filter((t) => !t.custom && (t.edited || t.changed_today || t.runs !== t.days.includes(S.live.weekday))).length;
   $("tt-reset").disabled = !changed;
-  $("tt-state").textContent = changed ? `${changed} recorded train${changed > 1 ? "s differ" : " differs"} from the recorded schedule.`
-    : "All recorded trains follow the recorded schedule.";
+  $("tt-state").textContent = (changed ? `${changed} recorded train${changed > 1 ? "s differ" : " differs"} from the recorded schedule.`
+    : "All recorded trains follow the recorded schedule.") + (all.length < every.length ? ` Showing ${all.length} of ${every.length} trains (search above).` : "");
 }
 $("tt-reset").onclick = () => {
   const b = $("tt-reset");
@@ -595,7 +656,11 @@ function insightData() {
     today: mean(fc.filter((t) => t.type === ty).map((t) => t.predicted_final)),
     nToday: fc.filter((t) => t.type === ty).length,
     hist: mean(H.runs.filter((r) => r.type === ty).map((r) => r.final)) })).filter((r) => r.hist !== null);
-  const rel = [...new Set(H.runs.map((r) => r.train_id))].map((id) => { const rs = H.runs.filter((r) => r.train_id === id), fin = rs.map((r) => r.final);
+  const opr = (S.opr && S.opr.until === S.date) ? S.opr : { runs: [], days: [] }, R = H.runs.concat(opr.runs);
+  const relNote = `Each service across the ${dates.length} recorded days (${dateTxt(dates[0], RD)} - ${dateTxt(dates[dates.length - 1], RD)}, actual delays)`
+    + (opr.days.length ? ` and ${opr.days.length} day${opr.days.length > 1 ? "s" : ""} run on this dashboard up to ${dateTxt(S.date, RD)} (forecast delay at the final stop)`
+      : `; no delays reported on this dashboard between then and ${dateTxt(S.date, RD)}`) + ". Least punctual first.";
+  const rel = [...new Set(R.map((r) => r.train_id))].map((id) => { const rs = R.filter((r) => r.train_id === id), fin = rs.map((r) => r.final);
     return { no: [...new Set(rs.map((r) => r.train_no))].join(" / "), type: rs[0].type, n: rs.length,
       ot: pct(fin.filter(on).length, rs.length), crit: pct(fin.filter((d) => d >= S.cfg.crit).length, rs.length),
       avg: mean(fin), p90: quant(fin, 0.9), worst: Math.max(...fin) }; }).sort((a, b) => a.ot - b.ot);
@@ -603,12 +668,21 @@ function insightData() {
     const last = t.stops[t.stops.length - 1];
     return { t, rep: t.stops.slice(0, S.live.seed_len).map((x) => x.reported),
       arrival: t.has_forecast ? last.dep_min + t.predicted_final : null, status: STATUS_TXT[status(t.has_forecast ? t.predicted_final : null)] }; });
-  return { tr, fc, preds, daily, avgPunct, todayP, worst, n, bytype, rel, trains, hot: H.hotspots, band: H.band,
+  return { tr, fc, preds, daily, avgPunct, todayP, worst, n, bytype, rel, relNote, trains, hot: H.hotspots, band: H.band,
     delayMin: fc.length ? Math.round(preds.reduce((a, b) => a + Math.max(0, b), 0)) : null,
     avg: mean(preds), margin: fc.length ? mean(fc.map((t) => t.band_final ?? 0)) : null };
 }
 
+const RD = { day: "numeric", month: "short", year: "numeric" };
+/* forecast outcomes of days run on this dashboard (after the recorded data, up to today) */
+async function loadOperated() {
+  const key = S.date + "|" + S.liveKey;
+  if (key === S.oprKey) return false;
+  S.oprKey = key;
+  try { S.opr = await api(`/api/history/operated?until=${S.date}`); return true; } catch { return false; }
+}
 function renderInsights() {
+  if (S.oprKey !== S.date + "|" + S.liveKey) loadOperated().then((ch) => ch && S.page === "insights" && renderInsights());
   const D = insightData(), { fc, daily, avgPunct, todayP, worst } = D, H = S.hist;
   const none = "awaiting reported delays";
   $("ikpis").innerHTML = [
@@ -651,6 +725,7 @@ function renderInsights() {
     $("conf").innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" style="width:100%;height:auto">${s}</svg><p class="note" style="margin:4px 0 0">Stops ahead of the last reported stop → typical error in minutes. 1 stop ahead: ±${f1(b[0])}; 10 ahead: ±${f1(b[Math.min(9, n - 1)])}; ${n} ahead: ±${f1(b[n - 1])}.</p>`; }
 
   const rel = D.rel;
+  $("relhint").textContent = D.relNote;
   $("reltbl").innerHTML = `<tr><th>Service</th><th>Type</th><th>Runs</th><th>On time</th><th>Critical</th><th>Avg final delay</th><th>90% of runs within</th><th>Worst</th></tr>`
     + rel.map((r) => `<tr><td class="tno num">${esc(r.no)}</td><td><span class="chip type">${esc(r.type)}</span></td><td class="num">${r.n}</td>
       <td><div style="display:flex;align-items:center;gap:8px"><div class="bar" style="min-width:80px;flex:1"><i style="width:${r.ot}%;background:${r.ot >= 70 ? "var(--ok)" : r.ot >= 40 ? "var(--warn)" : "var(--crit)"}"></i></div><b class="num">${r.ot}%</b></div></td>
@@ -668,6 +743,7 @@ function renderSettings() {
   document.querySelector(`input[name="c-mode"][value="${c.mode}"]`).checked = true;
   $("c-start").value = hm(c.start); $("c-speed").value = String(c.speed);
   renderClockState();
+  loadAccounts();
   const i = S.info;
   if (i && i.loaded !== false) {
     $("s-model").innerHTML = [["Architecture", `${String(i.architecture).toUpperCase()} · ${i.layers} layers · ${i.heads} heads`],
@@ -683,6 +759,7 @@ function renderClockState() {
     ? `Demo clock at ${hm(nowF())}, ${c.paused ? "paused" : `running ×${c.speed}`}. Today's date stays ${dateTxt(S.date || todayISO())}.`
     : `Following the real clock (${hm(nowF())}).`;
   $("c-pause").textContent = c.paused ? "Resume" : "Pause";
+  $("c-pause").title = "Freeze the demo clock — trains stop moving while you explain or type in delays";
   $("c-pause").disabled = c.mode !== "demo";
   $("c-apply").textContent = c.mode === "demo" ? "Restart demo" : "Start demo";
 }
@@ -690,10 +767,14 @@ document.querySelectorAll('input[name="c-mode"]').forEach((r) => (r.onchange = (
   if (r.value === "live" && r.checked) { S.clock.mode = "live"; saveClock(); clockChanged(); }
   if (r.value === "demo" && r.checked) $("c-apply").click();
 }));
-$("c-apply").onclick = () => {
-  const start = toMin($("c-start").value || "15:30"), speed = +$("c-speed").value;
+/* every demo starts from a clean slate: today's reported delays are wiped */
+$("c-apply").onclick = async () => {
+  const start = toMin($("c-start").value || "15:30"), speed = +$("c-speed").value, m = $("c-msg");
   S.clock = { mode: "demo", start, speed, at: start, t0: Date.now(), paused: false };
-  saveClock(); clockChanged();
+  saveClock(); S.sel = new Set(); S.focus = null; clockChanged();
+  try { setLive(await api("/api/live/clear", { date: S.date })); render();
+    m.className = "msg ok"; m.textContent = `Demo started at ${hm(start)} — reported delays cleared, every train is awaiting delays.`; }
+  catch (e) { m.className = "msg err"; m.textContent = e.message; }
 };
 $("c-speed").onchange = () => {
   if (S.clock.mode !== "demo") return;
@@ -728,8 +809,55 @@ $("pwform").onsubmit = async (e) => {
   try {
     await api("/api/auth/password", { current: $("pw-cur").value, new: $("pw-new").value });
     m.className = "msg ok"; m.textContent = "Password updated."; $("pwform").reset();
-  } catch (err) { m.className = "msg err"; m.textContent = /8|least/.test(err.message) ? "New password must be at least 8 characters." : err.message; }
+  } catch (err) { m.className = "msg err"; m.textContent = err.message; }
 };
+
+/* --------------------------------------------- accounts (administrators) */
+async function loadAccounts() {
+  if (!S.me || S.me.role !== "admin") return;
+  try { renderAccounts(await api("/api/admin/accounts")); } catch (e) { $("a-msg").className = "msg err"; $("a-msg").textContent = e.message; }
+}
+function renderAccounts(a) {
+  const when = (t) => t ? new Date(t * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  $("a-npend").textContent = a.requests.length ? `(${a.requests.length})` : "";
+  $("a-pending").innerHTML = a.requests.map((r) => `<div class="arow" data-email="${esc(r.email)}">
+      <span class="who"><b>${esc(r.name)}</b><small>${esc(r.email)} · asked ${when(r.requested)}</small></span>
+      <button class="btn red" type="button" data-ok="user">Approve</button>
+      <button class="btn" type="button" data-ok="admin">Approve as admin</button>
+      <button class="linkbtn danger" type="button" data-no>Reject</button></div>`).join("")
+    || `<p class="note" style="margin:0">No requests waiting.</p>`;
+  $("a-users").innerHTML = a.users.map((u) => `<div class="arow" data-email="${esc(u.email)}">
+      <span class="who"><b>${esc(u.name || u.email)}</b> ${u.role === "admin" ? '<span class="chip type">admin</span>' : ""}<small>${esc(u.email)}</small></span>
+      <input class="in" type="password" placeholder="New password" autocomplete="new-password" aria-label="New password for ${esc(u.email)}">
+      <button class="btn" type="button" data-pw>Set password</button>
+      ${u.email === S.me.user ? "" : `<button class="linkbtn danger" type="button" data-rm>Remove</button>`}</div>`).join("");
+  const msg = (ok, t) => { $("a-msg").className = "msg " + (ok ? "ok" : "err"); $("a-msg").textContent = t; };
+  const enc = (row) => encodeURIComponent(row.dataset.email);
+  $("a-pending").querySelectorAll(".arow").forEach((row) => {
+    row.querySelectorAll("[data-ok]").forEach((b) => (b.onclick = async () => {
+      try { renderAccounts(await api(`/api/admin/requests/${enc(row)}`, { approve: true, role: b.dataset.ok }));
+        msg(true, `${row.dataset.email} can now sign in.`); } catch (e) { msg(false, e.message); }
+    }));
+    row.querySelector("[data-no]").onclick = async () => {
+      try { renderAccounts(await api(`/api/admin/requests/${enc(row)}`, { approve: false })); msg(true, `Request from ${row.dataset.email} rejected.`); }
+      catch (e) { msg(false, e.message); }
+    };
+  });
+  $("a-users").querySelectorAll(".arow").forEach((row) => {
+    row.querySelector("[data-pw]").onclick = async () => {
+      const inp = row.querySelector("input");
+      try { await api(`/api/admin/users/${enc(row)}/password`, { new: inp.value }); inp.value = "";
+        msg(true, `New password set for ${row.dataset.email}. Tell them to change it in Settings after signing in.`); }
+      catch (e) { msg(false, e.message); }
+    };
+    const rm = row.querySelector("[data-rm]");
+    if (rm) rm.onclick = async () => {
+      if (!rm.dataset.armed) { rm.dataset.armed = 1; rm.textContent = "Click again to remove"; return; }
+      try { renderAccounts(await api(`/api/admin/users/${enc(row)}`, undefined, "DELETE")); msg(true, `${row.dataset.email} removed.`); }
+      catch (e) { msg(false, e.message); }
+    };
+  });
+}
 async function loadCredits() {
   try {
     const c = await (await fetch("/static/img/trains/credits.json")).json();
@@ -744,7 +872,12 @@ async function loadCredits() {
 (async function init() {
   S.date = todayISO();
   tick(); setInterval(tick, 1000);
-  api("/api/auth/me").then((m) => { $("whoami").textContent = "· " + m.user; $("s-user").textContent = m.user; }).catch(() => {});
+  api("/api/auth/me").then((m) => {
+    S.me = m; $("whoami").textContent = "· " + (m.name || m.user);
+    $("s-user").textContent = m.name ? `${m.name} (${m.user})` : m.user;
+    $("acctcard").hidden = m.role !== "admin";
+    if (S.page === "settings") loadAccounts();
+  }).catch(() => {});
   loadCredits();
   S.page = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : S.cfg.home;
   try {
@@ -754,6 +887,7 @@ async function loadCredits() {
       fetch("/static/data/line.json").then((r) => r.json()).catch(() => null)]);
     initAddForm();
     setLive(await api(`/api/live?date=${S.date}`));
+    initSearch();
     S.lastMin = nowMin();
     setPage(S.page);
   } catch (e) { $("banner").textContent = e.message; }

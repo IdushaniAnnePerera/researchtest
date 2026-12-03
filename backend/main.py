@@ -19,11 +19,17 @@ Endpoints
     POST /api/timetable/reset-all       every recorded train back to its recorded timetable
     DELETE /api/timetable/{id}          remove an added train
     POST /api/timetable/draft           suggested times for a stop pattern
-    POST /api/auth/login                {username, password, remember}
+    GET  /api/history/operated          forecast outcomes of days run on this dashboard
+    POST /api/auth/login                {email, password, remember}
+    POST /api/auth/request              {name, email, password}  ask for an account
     POST /api/auth/logout
     GET  /api/auth/me
+    GET  /api/admin/accounts            users + pending requests (administrators)
+    POST /api/admin/requests/{email}    {approve, role}
+    POST /api/admin/users/{email}/password  {new}
+    DELETE /api/admin/users/{email}
 
-Every /api route except /api/auth/login requires a signed-in session; the
+Every /api route except login and access requests requires a signed-in session; the
 dashboard at / redirects to /login when there is none.
 """
 from __future__ import annotations
@@ -47,7 +53,7 @@ FRONTEND = ROOT / "frontend"
 app = FastAPI(title="SLR-GAT Delay Forecaster", version="1.0")
 auth.ensure_default_user()
 
-PUBLIC_API = {"/api/auth/login", "/api/auth/logout"}
+PUBLIC_API = {"/api/auth/login", "/api/auth/logout", "/api/auth/request"}
 
 
 @app.middleware("http")
@@ -58,6 +64,8 @@ async def require_login(request: Request, call_next):
         if user is None:
             return JSONResponse({"detail": "not signed in"}, status_code=401)
         request.state.user = user
+        if path.startswith("/api/admin/") and not auth.is_admin(user):
+            return JSONResponse({"detail": "administrators only"}, status_code=403)
     response = await call_next(request)
     if path.startswith("/static/") and path.endswith((".js", ".html", ".css")):
         response.headers["Cache-Control"] = "no-cache"   # always revalidate
@@ -92,27 +100,52 @@ class ReplayIn(BaseModel):
 
 
 class LoginIn(BaseModel):
-    username: str = Field(..., min_length=1, max_length=64)
+    email: str = Field(..., min_length=1, max_length=120)
     password: str = Field(..., min_length=1, max_length=256)
     remember: bool = False
 
 
+def _ip(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
 @app.post("/api/auth/login")
 def login(body: LoginIn, request: Request, response: Response):
-    ip = request.client.host if request.client else "?"
-    wait = auth.locked_out(body.username, ip)
+    ip, email = _ip(request), auth.norm_email(body.email)
+    wait = auth.locked_out(email, ip)
     if wait:
         raise HTTPException(429, f"Too many failed attempts. Try again in "
                                  f"{max(1, wait // 60)} min.")
-    if not auth.authenticate(body.username, body.password, ip):
-        raise HTTPException(401, "Incorrect username or password.")
+    if not auth.authenticate(email, body.password, ip):
+        if auth.pending(email, body.password):
+            raise HTTPException(403, "Your access request is waiting for an administrator's approval.")
+        raise HTTPException(401, "Incorrect email address or password.")
     ttl = auth.REMEMBER_TTL if body.remember else auth.SESSION_TTL
     response.set_cookie(
-        auth.COOKIE, auth.make_token(body.username, ttl),
+        auth.COOKIE, auth.make_token(email, ttl),
         max_age=ttl if body.remember else None,   # session cookie otherwise
         httponly=True, samesite="lax", path="/",
         secure=request.url.scheme == "https")
-    return {"user": body.username.strip().lower()}
+    return {"user": email}
+
+
+class AccessIn(BaseModel):
+    name: str = Field(..., max_length=120)
+    email: str = Field(..., max_length=120)
+    password: str = Field(..., max_length=256)
+
+
+@app.post("/api/auth/request")
+def request_access(body: AccessIn, request: Request):
+    ip = _ip(request)
+    if auth.locked_out("access-request", ip):
+        raise HTTPException(429, "Too many requests from this computer. Try again later.")
+    auth._record_fail("access-request", ip)       # counts every request, not only failures
+    try:
+        auth.request_access(body.name, body.email, body.password)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    return {"ok": True}
 
 
 @app.post("/api/auth/logout")
@@ -134,22 +167,73 @@ def logout_form(request: Request):
 
 class PasswordIn(BaseModel):
     current: str = Field(..., min_length=1, max_length=256)
-    new: str = Field(..., min_length=8, max_length=256)
+    new: str = Field(..., min_length=1, max_length=256)
+
+
+def _check_new_password(pw: str) -> None:
+    need = auth.password_problems(pw)
+    if need:
+        raise HTTPException(422, "New password needs " + ", ".join(need) + ".")
 
 
 @app.post("/api/auth/password")
 def change_password(body: PasswordIn, request: Request):
     user = request.state.user
-    ip = request.client.host if request.client else "?"
-    if not auth.authenticate(user, body.current, ip):
+    if not auth.authenticate(user, body.current, _ip(request)):
         raise HTTPException(403, "Current password is incorrect.")
+    _check_new_password(body.new)
     auth.set_password(user, body.new)
     return {"ok": True}
 
 
 @app.get("/api/auth/me")
 def me(request: Request):
-    return {"user": request.state.user}
+    u = auth.user_info(request.state.user)
+    return {"user": u["email"], "name": u["name"], "role": u["role"]}
+
+
+# ---------------------------------------------------------------- admin
+@app.get("/api/admin/accounts")
+def admin_accounts():
+    return {"users": auth.list_users(), "requests": auth.list_requests()}
+
+
+class DecideIn(BaseModel):
+    approve: bool
+    role: str = Field("user", pattern="^(user|admin)$")
+
+
+@app.post("/api/admin/requests/{email}")
+def admin_decide(email: str, body: DecideIn):
+    try:
+        auth.decide(email, body.approve, body.role)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc))
+    return admin_accounts()
+
+
+class SetPasswordIn(BaseModel):
+    new: str = Field(..., max_length=256)
+
+
+@app.post("/api/admin/users/{email}/password")
+def admin_set_password(email: str, body: SetPasswordIn):
+    if auth.user_info(email) is None:
+        raise HTTPException(404, "No such account.")
+    _check_new_password(body.new)
+    auth.set_password(email, body.new)
+    return {"ok": True}
+
+
+@app.delete("/api/admin/users/{email}")
+def admin_remove(email: str, request: Request):
+    if auth.norm_email(email) == request.state.user:
+        raise HTTPException(422, "You cannot remove your own account.")
+    try:
+        auth.remove_user(email)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    return admin_accounts()
 
 
 @app.get("/api/info")
@@ -188,6 +272,13 @@ def route():
 @app.get("/api/history")
 def history():
     return _engine().history()
+
+
+@app.get("/api/history/operated")
+def history_operated(until: str = Query(..., description="YYYY-MM-DD, the dashboard's date")):
+    """Days run on this dashboard after the recorded data, up to `until`:
+    each forecast train's predicted delay at its final stop."""
+    return _ops().operated(until)
 
 
 # ------------------------------------------------------------ live operations

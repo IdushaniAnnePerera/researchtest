@@ -143,6 +143,19 @@
   /* ---------------- trains ---------------- */
   .toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
   .toolbar .grow,.rbar .grow{flex:1}
+  .tsearch{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px;padding:14px;
+    border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
+  .sbox{position:relative;display:flex;flex-direction:column;gap:5px;font-size:11.5px;font-weight:700;
+    letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+  .sbox svg{position:absolute;left:11px;bottom:11px;color:var(--dim);pointer-events:none}
+  .sbox .in{padding-left:34px;min-width:170px;text-transform:none;letter-spacing:0;font-weight:500}
+  .tbox.other{cursor:default}
+  .tbox.other:hover{transform:none}
+  .subh{margin:14px 0 8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
+  .arow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .arow .who{flex:1;min-width:180px}
+  .arow .who small{display:block;color:var(--muted)}
+  .arow .in{width:170px;padding:5px 8px}
   .tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
   .tbox{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;
     border-radius:16px;overflow:hidden;background:#fff;color:#0b1020;
@@ -402,6 +415,18 @@
 
       <!-- ================= TRAINS ================= -->
       <section class="page" id="page-trains">
+        <div class="tsearch" role="search" aria-label="Find trains">
+          <label class="sbox"><span>Train number</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input class="in" id="q-no" type="search" inputmode="numeric" placeholder="e.g. 1040" autocomplete="off"></label>
+          <label class="sbox"><span>Time</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <input class="in num" id="q-time" type="time"></label>
+          <label class="sbox"><span>Day</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+            <select class="in" id="q-day"></select></label>
+          <button class="btn" type="button" id="q-clear">Clear</button>
+        </div>
         <div style="margin-bottom:14px"><b id="tcount"></b> <span class="note" id="tnote"></span></div>
         <div class="tgrid" id="tgrid"></div>
 
@@ -438,8 +463,6 @@
 
         <div class="card" style="margin-top:22px">
           <h3>Timetable &amp; running days</h3>
-          <p class="hint">Weekly run days, whether each train runs today, and its stops and times.
-            Recorded trains start on the days they ran in the recorded data (on at least half of that weekday's dates); hover a day to see how often.</p>
           <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
             <button class="btn" type="button" id="tt-reset">Restore recorded schedule</button>
             <span class="note" id="tt-state"></span></div>
@@ -500,7 +523,7 @@
             <div id="conf"></div></div>
         </div>
         <div class="card" style="margin-top:18px"><h3>Service reliability</h3>
-          <p class="hint">Each service across the recorded days (May&ndash;Jul 2026), least punctual first.</p>
+          <p class="hint" id="relhint">Each service across the recorded days, least punctual first.</p>
           <div class="scroll-x"><table id="reltbl"></table></div></div>
       </section>
 
@@ -547,11 +570,20 @@
             <p class="hint">Signed in as <b id="s-user"></b>.</p>
             <form class="form" id="pwform">
               <label>Current password<input class="in" type="password" id="pw-cur" autocomplete="current-password" required></label>
-              <label>New password (min 8)<input class="in" type="password" id="pw-new" autocomplete="new-password" minlength="8" required></label>
+              <label>New password<input class="in" type="password" id="pw-new" autocomplete="new-password" required>
+                <small class="note" style="text-transform:none;letter-spacing:0;font-weight:400">At least 8 characters, upper and lower case, a number and a symbol.</small></label>
               <label>Repeat new password<input class="in" type="password" id="pw-new2" autocomplete="new-password" required></label>
               <div class="msg" id="pw-msg"></div>
               <div><button class="btn red" type="submit">Update password</button></div>
             </form></div>
+
+          <div class="card" id="acctcard" hidden><h3>Accounts</h3>
+            <p class="hint">Approve people who asked for access on the sign-in page, and set a new password for anyone who forgot theirs.</p>
+            <h4 class="subh">Waiting for approval <span class="note" id="a-npend"></span></h4>
+            <div id="a-pending"></div>
+            <h4 class="subh">Accounts</h4>
+            <div id="a-users"></div>
+            <div class="msg" id="a-msg"></div></div>
 
           <div class="card"><h3>Model</h3><p class="hint">The deployed forecaster.</p><dl id="s-model"></dl></div>
 
@@ -565,7 +597,7 @@
 </div>
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/app.js?v=8"></script>
-<script src="/static/report.js?v=8"></script>
+<script src="/static/app.js?v=9"></script>
+<script src="/static/report.js?v=9"></script>
 </body>
 </html>

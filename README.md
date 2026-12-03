@@ -47,22 +47,30 @@ The bundle path can be overridden with `SLRGAT_BUNDLE=/path/to/09_deploy`.
 
 ### Signing in
 
-The first page is a login screen (`/login`); the dashboard and every `/api`
-route require a session. On first start an account is created:
-**`admin` / `railway123`** — or set `SLRGAT_ADMIN_USER` and
-`SLRGAT_ADMIN_PASSWORD` before the first run. Manage accounts from `backend/`:
+The first page is a login screen (`/login`); people sign in with their
+**email address**. The dashboard and every `/api` route require a session. On
+first start an administrator is created: **`admin@slt.com.lk` / `railway123`**
+— or set `SLRGAT_ADMIN_EMAIL` and `SLRGAT_ADMIN_PASSWORD` before the first
+run. An older `users.json` keyed by username is migrated on start (`admin`
+becomes `admin@slt.com.lk`).
+
+New people click **Request access** on the sign-in page (full name, email,
+password with at least 8 characters, upper and lower case, a number and a
+symbol). The request waits in `backend/requests.json` until an administrator
+approves or rejects it under **Settings → Accounts**, where administrators can
+also set a new password for someone who forgot theirs. From `backend/`:
 
 ```bash
-python auth.py add <username>      # prompts for password (min 8 chars)
-python auth.py passwd <username>
-python auth.py remove <username>
-python auth.py list
+python auth.py add <email> [admin]   # prompts for a password
+python auth.py passwd <email>
+python auth.py remove <email>
+python auth.py list                  # accounts and pending requests
 ```
 
 Passwords are stored as salted PBKDF2-SHA256 hashes in `backend/users.json`;
 sessions are HMAC-signed HttpOnly cookies (8 h, or 30 days with "Keep me
 signed in") keyed by `SLRGAT_SECRET` or an auto-generated `backend/.secret`.
-Five failed attempts lock that username for five minutes. Both files are
+Five failed attempts lock that email for five minutes. These files are
 git-ignored.
 
 ### Live operation
