@@ -25,7 +25,7 @@ const S = {
   clock: Object.assign({ mode: "live", start: 930, speed: 10, at: 930, t0: 0, paused: false }, store.get("clock", {})),
   draft: null, editing: null, me: null, opr: null, oprKey: "",
   q: { no: "", time: "", day: "today" },          // Trains page search
-  h: { days: null, date: null, day: null, train: null, fx: undefined, links: true, tierb: false },
+  h: { days: null, date: null, day: null, train: null },
 };
 
 /* ------------------------------------------------------------------ api */
@@ -124,7 +124,8 @@ function setPage(p) {
   if (!PAGES[p]) p = S.cfg.home;
   S.page = p;
   document.querySelectorAll(".page").forEach((el) => el.classList.toggle("on", el.id === "page-" + p));
-  document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("on", a.dataset.page === p));
+  const navP = p === "history" ? "settings" : p;      // opened from Settings
+  document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("on", a.dataset.page === navP));
   $("ptitle").textContent = PAGES[p];
   $("app").classList.remove("navopen");
   window.scrollTo(0, 0);
@@ -735,13 +736,11 @@ function renderInsights() {
 }
 
 /* ================================================== PREDICTION HISTORY */
-/* Replay of a recorded day, the time–distance diagram and the measured
- * effect of adding a train. Everything here is recorded data: the model is
- * seeded with each train's real first-3 delays, exactly as in the thesis. */
-const TYPE_COL = { express: "#338ced", "semi-express": "#e76624", slow: "#00a888" };   // validated all-pairs on the dark panel
+/* Replay of a recorded day, opened from Settings. Everything here is recorded
+ * data: the model is seeded with each train's real first-3 delays, exactly as
+ * in the thesis. */
 const TYPE_TXT = { express: "Express", "semi-express": "Semi-express", slow: "Slow" };
 const NEUTRAL = "#c5cbd8", GRID = "rgba(255,255,255,.07)", AX = "#8e98b0";
-const typeCol = (t) => TYPE_COL[t] || NEUTRAL;
 const LS = {                                       // line samples for legends
   line: (c, w = 2.4, dash = "") => `<svg width="28" height="10"><line x1="1" x2="27" y1="5" y2="5" stroke="${c}" stroke-width="${w}" ${dash ? `stroke-dasharray="${dash}"` : ""} stroke-linecap="round"/></svg>`,
   dot: (c, ring) => `<svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="${c}" ${ring ? `stroke="${ring}" stroke-width="2"` : ""}/></svg>`,
@@ -768,12 +767,9 @@ async function loadHistory() {
     S.h.date = [...S.h.days].reverse().find((d) => d.tier_a === most).date;   // latest day with every Tier A train
     $("h-date").innerHTML = S.h.days.map((d) => `<option value="${d.date}">${dateTxt(d.date, { weekday: "short", day: "numeric", month: "short", year: "numeric" })} · ${d.tier_a} Tier A / ${d.trains} trains</option>`).join("");
     $("h-date").onchange = () => { S.h.date = $("h-date").value; renderHistory(); };
-    $("h-links").onchange = () => { S.h.links = $("h-links").checked; renderDiagram(); };
-    $("h-tierb").onchange = () => { S.h.tierb = $("h-tierb").checked; renderDiagram(); };
   }
   $("h-date").value = S.h.date;
   if (!S.h.day || S.h.day.date !== S.h.date) S.h.day = await api(`/api/day?date=${S.h.date}`);
-  if (S.h.fx === undefined) S.h.fx = await fetch("/static/data/added-train.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
 }
 
 async function renderHistory() {
@@ -791,8 +787,6 @@ async function renderHistory() {
   $("h-tabs").innerHTML = D.trains.map((t) => `<button class="tab${t.train_id === S.h.train ? " on" : ""}" data-id="${esc(t.train_id)}" title="${esc(TYPE_TXT[t.type] || t.type)} · Tier ${esc(t.tier)} · ${t.sched_start}">${esc(t.train_no)}<small style="opacity:.6;font-weight:600;margin-left:6px">${t.sched_start}${t.tier === "A" ? "" : " · B"}</small></button>`).join("");
   $("h-tabs").querySelectorAll(".tab").forEach((b) => (b.onclick = () => { S.h.train = b.dataset.id; renderHistory(); }));
   renderReplay();
-  renderDiagram();
-  renderFx();
 }
 
 function replayStats(t) {
@@ -874,121 +868,6 @@ function renderReplay() {
     + st.map((s, i) => `<tr><td class="num">${i + 1}</td><td>${esc(s.station)}</td><td class="num">${s.dep}</td><td>${s.is_seed ? `<span class="chip type">seed</span>` : ""}</td>
       <td class="num">${f1(s.actual)}</td><td class="num">${s.forecast === null ? "—" : `${f1(s.forecast)} ± ${f1(s.band)}`}</td>
       <td class="num">${s.is_seed ? "—" : f1(R.pers)}</td><td class="num">${s.forecast !== null && s.actual !== null ? f1(Math.abs(s.forecast - s.actual)) : "—"}</td></tr>`).join("");
-}
-
-function renderDiagram() {
-  const D = S.h.day; if (!D) return;
-  const km = Object.fromEntries((S.line?.stations || []).map((s) => [s.station, s.km]));
-  if (!Object.keys(km).length) { $("h-diagram").innerHTML = `<div class="empty">Station distances are not available.</div>`; return; }
-  const A = D.trains.filter((t) => t.tier === "A"), B2 = S.h.tierb ? D.trains.filter((t) => t.tier !== "A") : [];
-  const shown = [...B2, ...A];   // Tier A drawn on top
-  if (!shown.length) { $("h-diagram").innerHTML = `<div class="empty">No services that day.</div>`; return; }
-  const W = 1000, H = 600, L = 128, R = 56, T = 14, B = 34;
-  const kmMax = Math.max(...Object.values(km));
-  const delay = (s, kind) => kind === "sched" ? 0 : kind === "actual" ? s.actual : (s.is_seed ? s.actual : s.forecast);
-  const ptsOf = (t, kind) => t.stops.flatMap((s, i) => {
-    const d = delay(s, kind); if (d === null || d === undefined) return [];
-    const y = km[s.station];
-    return i === 0 ? [[s.dep_min + d, y]] : i === t.stops.length - 1 ? [[s.arr_min + d, y]] : [[s.arr_min + d, y], [s.dep_min + d, y]];
-  });
-  const all = shown.flatMap((t) => [...ptsOf(t, "sched"), ...ptsOf(t, "actual"), ...ptsOf(t, "fc")]).map((p) => p[0]);
-  const x0 = Math.floor((Math.min(...all) - 5) / 30) * 30, x1 = Math.ceil((Math.max(...all) + 5) / 30) * 30;
-  const px = (m) => L + ((m - x0) / (x1 - x0)) * (W - L - R), py = (k) => T + (k / kmMax) * (H - T - B);
-  const path = (pts) => pts.map(([m, k], i) => `${i ? "L" : "M"}${px(m).toFixed(1)},${py(k).toFixed(1)}`).join("");
-  let g = "";
-  for (let m = x0; m <= x1; m += 30) g += `<line x1="${px(m)}" x2="${px(m)}" y1="${T}" y2="${H - B}" stroke="${GRID}"/><text x="${px(m)}" y="${H - B + 16}" font-size="10.5" fill="${AX}" text-anchor="middle">${hm(m)}</text>`;
-  let lastY = -99;
-  (S.route || []).forEach((r) => {
-    const k = km[r.station]; if (k === undefined) return;
-    const y = py(k), lab = MAIN.includes(r.seq) || y - lastY >= 13;
-    g += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="${MAIN.includes(r.seq) ? "rgba(255,255,255,.1)" : "rgba(255,255,255,.04)"}"/>`;
-    if (lab) { g += `<text x="${L - 8}" y="${y + 3.5}" font-size="10" fill="${MAIN.includes(r.seq) ? "#d6dbe7" : AX}" text-anchor="end">${esc(r.station)}</text>`; lastY = y; }
-  });
-  // headway links: leader's stop -> follower's stop, at scheduled times
-  const ids = new Set(shown.map((t) => t.train_id)), byT = Object.fromEntries(D.trains.map((t) => [t.train_id, t]));
-  const at = (tid, seq) => { const s = byT[tid].stops.find((x) => x.seq === seq); return s && [s.dep_min, km[s.station]]; };
-  const links = S.h.links ? (D.headway || []).filter((h) => ids.has(h.a) && ids.has(h.b)).map((h) => {
-    const a = at(h.a, h.a_seq), b = at(h.b, h.b_seq); if (!a || !b) return "";
-    return `<line x1="${px(a[0])}" y1="${py(a[1])}" x2="${px(b[0])}" y2="${py(b[1])}" stroke="#fff" stroke-opacity=".22" stroke-width="1" stroke-dasharray="1.5 3.5"/>`;
-  }).join("") : "";
-  const labels = [];
-  const lines = shown.map((t) => {
-    const isA = t.tier === "A", c = isA ? typeCol(t.type) : NEUTRAL, fpts = ptsOf(t, "fc"), apts = ptsOf(t, "actual");
-    const seeds = t.stops.filter((s) => s.is_seed && s.actual !== null).map((s) => [s.dep_min + s.actual, km[s.station]]);
-    const end = fpts[fpts.length - 1] || ptsOf(t, "sched").slice(-1)[0];
-    labels.push({ x: px(end[0]) + 6, y: py(end[1]) + 4, txt: t.train_no, a: isA });
-    return `<g class="tl" data-id="${esc(t.train_id)}">
-      <path d="${path(ptsOf(t, "sched"))}" fill="none" stroke="${AX}" stroke-opacity=".55" stroke-width="1"/>
-      ${isA ? `<path d="${path(apts)}" fill="none" stroke="${c}" stroke-width="1.6" stroke-dasharray="6 4"/>` : ""}
-      <path d="${path(fpts)}" fill="none" stroke="${c}" stroke-width="${isA ? 2.4 : 1.3}" stroke-opacity="${isA ? 1 : .55}"/>
-      ${isA ? seeds.map(([m, k]) => `<circle cx="${px(m)}" cy="${py(k)}" r="3.2" fill="#fff" stroke="#0d1733" stroke-width="1.5"/>`).join("") : ""}
-      <path d="${path(fpts)}" fill="none" stroke="transparent" stroke-width="14" class="hit"/></g>`;
-  }).join("");
-  // keep train numbers apart: move a label up until its box clears every placed one
-  const placed = [], wOf = (l) => 7.2 * String(l.txt).length + 2;
-  labels.sort((a, b) => a.x - b.x).forEach((l) => {
-    const hit = () => placed.some((q) => l.x < q.x + wOf(q) && q.x < l.x + wOf(l) && Math.abs(q.y - l.y) < 12);
-    for (let k = 0; k < 12 && hit(); k++) l.y -= 12;
-    placed.push(l);
-  });
-  $("h-diagram").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Time-distance diagram: ${A.length} Tier A trains, scheduled, forecast and actual">
-    <style>.tl{transition:opacity .12s}.dimmed .tl{opacity:.18}.dimmed .tl.hi{opacity:1}</style>
-    ${g}<g>${links}</g><g id="h-lines">${lines}</g>
-    ${labels.map((l) => `<text x="${l.x}" y="${l.y}" font-size="11" font-weight="700" fill="${l.a ? "#fff" : AX}">${esc(l.txt)}</text>`).join("")}
-    <text x="${L}" y="${H - 4}" font-size="10" fill="${AX}">time of day →</text></svg>`;
-  const viz = $("h-diagram"), grp = $("h-lines");
-  grp.querySelectorAll(".tl").forEach((el) => {
-    const t = byT[el.dataset.id], R = replayStats(t), last = t.stops[t.stops.length - 1];
-    el.onmousemove = (ev) => {
-      grp.classList.add("dimmed"); el.classList.add("hi");
-      vtip(viz, `<b>${esc(t.train_no)}</b> <span class="note">${esc(TYPE_TXT[t.type] || t.type)} · Tier ${esc(t.tier)}</span>
-        <div class="r"><span>Scheduled</span><b class="num">${t.sched_start} → ${t.sched_end}</b></div>
-        <div class="r"><span>At ${esc(last.station)}: actual</span><b class="num">${sgn(last.actual)} min</b></div>
-        <div class="r"><span>Model forecast</span><b class="num">${sgn(last.forecast ?? last.actual)} min</b></div>
-        <div class="r"><span>Model error (MAE)</span><b class="num">${f1(R.mae)} min</b></div>
-        <div class="note" style="margin-top:4px">Click to replay this train</div>`, ev);
-    };
-    el.onmouseleave = () => { grp.classList.remove("dimmed"); el.classList.remove("hi"); vtip(viz, null); };
-    el.onclick = () => { S.h.train = t.train_id; renderHistory(); $("h-tabs").scrollIntoView({ behavior: "smooth", block: "center" }); };
-    el.style.cursor = "pointer";
-  });
-  const types = [...new Set(A.map((t) => t.type))].sort((a, b) => Object.keys(TYPE_COL).indexOf(a) - Object.keys(TYPE_COL).indexOf(b));
-  $("h-dleg").innerHTML = [
-    ...types.map((ty) => [LS.line(typeCol(ty), 3), TYPE_TXT[ty] || ty]),
-    [LS.line(AX, 1), "Scheduled"], [LS.line("#fff", 2.4), "Forecast (solid)"], [LS.line("#fff", 1.6, "6 4"), "Actual (dashed)"],
-    [LS.dot("#fff"), "Seeds (observed)"],
-    ...(S.h.links ? [[LS.line("rgba(255,255,255,.6)", 1.2, "1.5 3"), "Headway link in the model's graph"]] : []),
-    ...(S.h.tierb ? [[LS.line(NEUTRAL, 1.3), "Tier B service (forecast)"]] : []),
-  ].map(([s, k]) => `<span>${s}${k}</span>`).join("");
-}
-
-function renderFx() {
-  const F = S.h.fx;
-  if (!F) { $("h-fxhint").textContent = "The measurement file is missing. Run backend/measure_added_train.py."; $("h-fx").innerHTML = ""; return; }
-  $("h-fxhint").innerHTML = `Measured on all ${F.days} recorded days. Each train in turn was removed from its day and added back
-    (${F.runs} cases), forecasting the day exactly as the dashboard does when a train is added, and every other train's forecast was compared.
-    Shown: how far each other train's forecast moved at its most-affected stop.`;
-  const V = [["unreported", "Added, no delays reported yet", "treated as on time"],
-             ["actual", "Added, its real delays reported", "the normal case"],
-             ["late20", "Added running 20 min late", "stress test"]];
-  const pc = (a, b) => b ? `${Math.round((100 * a) / b)}%` : "—";
-  const cell = ([k, h, sub]) => { const v = F.variants[k], a = v.all, nb = v.neighbours, ot = v.others;
-    return `<div class="cell"><h4>${h} <span class="note" style="font-weight:500">· ${sub}</span></h4>
-      <div class="big num">${f1(a.mean)} <small style="font-size:13px;font-weight:500">min average move</small></div>
-      <div class="sm">${pc(a.over_1, a.pairs)} of other trains moved more than 1 min · largest ${f1(a.max)} min</div>
-      <table style="margin-top:8px"><tr><th></th><th>Avg</th><th>95% within</th><th>Max</th></tr>
-        <tr><td>Linked by headway</td><td class="num">${f1(nb.mean)}</td><td class="num">${f1(nb.p95)}</td><td class="num">${f1(nb.max)}</td></tr>
-        <tr><td>Not linked</td><td class="num">${f1(ot.mean)}</td><td class="num">${f1(ot.p95)}</td><td class="num">${f1(ot.max)}</td></tr></table>
-      ${a.norm_mean !== undefined ? `<div class="sm" style="margin-top:8px">Split: the new train's mere presence (day-wide normalisation) moves others ${f1(a.norm_mean)} min on average; its headway links move them ${f1(a.link_mean)} min (linked trains ${f1(nb.link_mean)}).</div>` : ""}</div>`; };
-  const rows = (F.by_added.actual || []).filter((r) => r.runs >= 10).sort((a, b) => b.mean - a.mean);
-  const name = (id) => { const t = S.h.day?.trains.find((x) => x.train_id === id); return t ? `${esc(t.train_no)} <span class="chip type">${esc(t.type)}</span>` : esc(id); };
-  $("h-fx").innerHTML = `<div class="fx">${V.map(cell).join("")}</div>
-    <p class="note" style="margin:10px 0 4px"><b>Why unlinked trains move too:</b> the model normalises its internal values across every train of the day at once
-      (graph-wide layer normalisation), so any new train slightly shifts all the others, linked or not. Only the part that comes
-      through headway links is train-to-train interaction; the rest is a side effect of how the model was built.</p>
-    <h4 class="subh">By the train that was added (its real delays reported)</h4>
-    <div class="scroll-x"><table><tr><th>Added train</th><th>Days</th><th>Avg move of others</th><th>Largest</th>${rows[0]?.link_mean !== undefined ? "<th>via headway links (avg)</th>" : ""}</tr>
-      ${rows.map((r) => `<tr><td>${name(r.added)}</td><td class="num">${r.runs}</td><td class="num">${f1(r.mean)} min</td><td class="num">${f1(r.max)} min</td>${r.link_mean !== undefined ? `<td class="num">${f1(r.link_mean)} min</td>` : ""}</tr>`).join("")}</table></div>`;
 }
 
 /* =========================================================== SETTINGS */

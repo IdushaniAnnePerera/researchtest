@@ -236,14 +236,10 @@ thesis tables.
 
 ## Prediction history
 
-**Replay** — a recorded day and evening; for the chosen train: the 3 seeds,
-the model forecast with its band, the actual delay and the persistence
-baseline on one chart, with MAE and skill. **Time–distance diagram** — every
-Tier A train (1169, 1035, 1164, 1168, 1037) as a line, distance from Colombo
-Fort against time: scheduled thin grey, forecast solid, actual dashed, the
-model's headway edges dotted. Lines are coloured by service type, not per
-train: five hues cannot pass the colour-blind checks when lines cross, so
-identity comes from the train-number labels.
+Opened from **Settings → Open prediction history**. **Replay** — a recorded
+day and evening; for the chosen train: the 3 seeds, the model forecast with its
+band, the actual delay and the persistence baseline on one chart, with MAE and
+skill.
 
 ### Adding a train — measured
 
