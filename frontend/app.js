@@ -1009,6 +1009,12 @@ async function loadCredits() {
 /* =============================================================== init */
 (async function init() {
   S.date = todayISO();
+  /* every sign-in starts on the real (live) clock; reloading while signed in
+     keeps a demo that is running. The demo copy (traindelay) does the opposite. */
+  try {
+    if (localStorage.getItem("slrgat.signedin") === "1") { S.clock.mode = "live"; saveClock(); }
+    localStorage.removeItem("slrgat.signedin");
+  } catch { /* private mode */ }
   tick(); setInterval(tick, 1000);
   api("/api/auth/me").then((m) => {
     S.me = m; $("whoami").textContent = "· " + (m.name || m.user);
