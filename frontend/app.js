@@ -79,7 +79,7 @@ function tick() {
   const f = nowF(), sec = Math.floor((f % 1) * 60), c = S.clock;
   $("clk").textContent = `${hm(f)}:${String(sec).padStart(2, "0")}`;
   const m = $("clkmode"); m.className = "live " + (c.mode === "demo" ? "demo" : "on");
-  m.innerHTML = c.mode === "demo" ? `<i></i>DEMO ×${c.speed}${c.paused ? " · PAUSED" : ""}` : "<i></i>LIVE";
+  m.innerHTML = c.mode === "demo" ? `<i></i>DEMO ×${c.speed}${c.paused ? " · PAUSED" : ""}` : "<i></i>";
   if (todayISO() !== S.date && S.date) { newDay(); return; }
   if (Math.floor(f) !== S.lastMin) { S.lastMin = Math.floor(f); onMinute(); }
 }
