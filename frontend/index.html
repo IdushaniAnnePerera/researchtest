@@ -549,14 +549,13 @@
 
       <!-- ================= INSIGHTS ================= -->
       <section class="page" id="page-insights">
-        <div class="rbar"><div><b>Today's insight report</b><span class="note" style="display:block">Summary, every train's forecast, the charts and service reliability.</span></div>
+        <div class="rbar"><div><b>Today's insight report</b></div>
           <div class="grow"></div><span class="msg" id="i-msg"></span>
           <button class="btn" type="button" id="i-csv">Download CSV</button>
           <button class="btn red" type="button" id="i-pdf">Download PDF</button></div>
         <div class="kpis" id="ikpis" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div>
         <div class="grid2">
           <div class="card"><h3>Punctuality trend</h3>
-            <p class="hint">Share of services on time at their final stop, last 30 recorded days (May&ndash;Jul 2026, actual).</p>
             <div id="trend"></div></div>
           <div class="card"><h3>Delay hotspots</h3>
             <p class="hint">Sections where trains lose the most time, average minutes gained per run (recorded days).</p>
@@ -565,11 +564,9 @@
             <p class="hint">Delay at the final stop: today's forecast vs. the recorded average.</p>
             <div id="bytype"></div></div>
           <div class="card"><h3>Forecast confidence by distance</h3>
-            <p class="hint">Measured forecast error grows the further ahead the model looks &mdash; plan with the wider margin for distant stops.</p>
             <div id="conf"></div></div>
         </div>
         <div class="card" style="margin-top:18px"><h3>Service reliability</h3>
-          <p class="hint" id="relhint">Each service across the recorded days, least punctual first.</p>
           <div class="scroll-x"><table id="reltbl"></table></div></div>
       </section>
 
@@ -577,8 +574,6 @@
       <section class="page" id="page-settings">
         <div class="grid2">
           <div class="card" id="democard"><h3>Clock &amp; demo mode</h3>
-            <p class="hint">Live follows the real time. Demo runs the dashboard clock from a time you choose &mdash;
-              use it to present the afternoon services at any hour.</p>
             <div class="form">
               <span class="seg"><label><input type="radio" name="c-mode" value="live">Live (real time)</label>
                 <label><input type="radio" name="c-mode" value="demo">Demo clock</label></span>
@@ -598,13 +593,11 @@
             </div></div>
 
           <div class="card"><h3>Delay thresholds</h3>
-            <p class="hint">Applied to each train's predicted delay at its final stop, everywhere in the dashboard.</p>
             <div class="form">
               <div class="row2">
                 <label>On time up to (min)<input class="in" type="number" id="s-ontime" min="0" max="60"></label>
                 <label>Critical from (min)<input class="in" type="number" id="s-crit" min="1" max="200"></label>
               </div>
-              <p class="note" id="s-rule" style="margin:0"></p>
               <label>Open on page<select class="in" id="s-home">
                 <option value="summary">Summary</option><option value="trains">Trains</option>
                 <option value="map">Map</option><option value="insights">Insights</option></select></label>
@@ -624,7 +617,6 @@
             </form></div>
 
           <div class="card" id="acctcard" hidden><h3>Accounts</h3>
-            <p class="hint">Approve people who asked for access on the sign-in page, and set a new password for anyone who forgot theirs.</p>
             <h4 class="subh">Waiting for approval <span class="note" id="a-npend"></span></h4>
             <div id="a-pending"></div>
             <h4 class="subh">Accounts</h4>
@@ -632,7 +624,6 @@
             <div class="msg" id="a-msg"></div></div>
 
           <div class="card"><h3>Prediction history</h3>
-            <p class="hint">Replay a recorded day: the model&rsquo;s forecast against the actual delays and the persistence baseline.</p>
             <a class="btn red" href="#history">Open prediction history</a></div>
 
           <div class="card"><h3>Model</h3><p class="hint">The deployed forecaster.</p><dl id="s-model"></dl></div>
@@ -647,7 +638,7 @@
 </div>
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/app.js?v=12"></script>
-<script src="/static/report.js?v=12"></script>
+<script src="/static/app.js?v=13"></script>
+<script src="/static/report.js?v=13"></script>
 </body>
 </html>

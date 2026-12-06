@@ -200,7 +200,7 @@ function renderSummary() {
 
   $("splithint").textContent = fc.length
     ? `${fc.length} of ${tr.length} trains forecast from reported delays; ${n.none} still awaiting.`
-    : `No delays reported yet today — report them on the Trains page.`;
+    : "";
   $("split").innerHTML = ["ok", "warn", "crit", "none"].map((k) =>
     `<i style="width:${(100 * n[k]) / Math.max(1, tr.length)}%;background:${STATUS_COL[k]}" title="${STATUS_TXT[k]}: ${n[k]}"></i>`).join("");
   $("splitlegend").innerHTML = ["ok", "warn", "crit", "none"].map((k) =>
@@ -696,14 +696,29 @@ function renderInsights() {
     ["Forecast margin at final stop", D.margin === null ? "—" : `±${f1(D.margin)}`, "average measured error, minutes", "var(--navy2)"],
   ].map(kpi).join("");
 
-  { const W = 640, Hh = 220, L = 36, R = 12, T = 12, B = 34, n = daily.length;
+  { const W = 520, Hh = 320, L = 50, R = 62, T = 22, B = 40, n = daily.length;
     const px = (i) => L + (i / Math.max(1, n - 1)) * (W - L - R), py = (v) => T + (1 - v / 100) * (Hh - T - B);
-    let s = ""; [0, 25, 50, 75, 100].forEach((v) => (s += `<line x1="${L}" x2="${W - R}" y1="${py(v)}" y2="${py(v)}" stroke="rgba(255,255,255,.07)"/><text x="${L - 6}" y="${py(v) + 4}" font-size="10" text-anchor="end" fill="#8e98b0">${v}%</text>`));
-    s += `<line x1="${L}" x2="${W - R}" y1="${py(avgPunct)}" y2="${py(avgPunct)}" stroke="#fff" stroke-dasharray="4 4" opacity=".4"/>`;
-    s += `<path d="${daily.map((x, i) => `${i ? "L" : "M"}${px(i)},${py(x.p)}`).join("")}" fill="none" stroke="var(--red)" stroke-width="2.4"/>`;
-    s += daily.map((x, i) => `<circle cx="${px(i)}" cy="${py(x.p)}" r="3" fill="var(--red)"><title>${x.d}: ${x.p}% on time, avg ${f1(x.avg)} min</title></circle>`).join("");
-    [0, Math.floor(n / 2), n - 1].forEach((i) => daily[i] && (s += `<text x="${px(i)}" y="${Hh - 10}" font-size="10" text-anchor="middle" fill="#8e98b0">${daily[i].d.slice(5)}</text>`));
-    $("trend").innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" style="width:100%;height:auto">${s}</svg><div class="legend"><span><i style="background:var(--red)"></i>daily on-time %</span><span><i style="background:#fff;opacity:.5"></i>average ${Math.round(avgPunct)}%</span></div>`; }
+    const dd = (d) => new Date(d + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    let s = ""; [0, 25, 50, 75, 100].forEach((v) => (s += `<line x1="${L}" x2="${W - R}" y1="${py(v)}" y2="${py(v)}" stroke="rgba(255,255,255,.12)"/><text x="${L - 8}" y="${py(v) + 5}" font-size="14" text-anchor="end" fill="#c5cbd8">${v}%</text>`));
+    const pts = daily.map((x, i) => `${px(i)},${py(x.p)}`);
+    if (n) s += `<path d="M${px(0)},${py(0)} L${pts.join(" L")} L${px(n - 1)},${py(0)}Z" fill="rgba(226,35,63,.16)"/>`;
+    s += `<line x1="${L}" x2="${W - R}" y1="${py(avgPunct)}" y2="${py(avgPunct)}" stroke="#fff" stroke-width="1.5" stroke-dasharray="6 5" opacity=".75"/>`
+      + `<text x="${W - R + 6}" y="${py(avgPunct) + 5}" font-size="13" font-weight="700" fill="#fff">avg ${Math.round(avgPunct)}%</text>`;
+    if (n) s += `<path d="M${pts.join(" L")}" fill="none" stroke="var(--red)" stroke-width="3" stroke-linejoin="round"/>`;
+    s += daily.map((x, i) => `<circle cx="${px(i)}" cy="${py(x.p)}" r="4" fill="var(--red)"/>`).join("");
+    const step = Math.max(1, Math.ceil(n / 5));
+    daily.forEach((x, i) => (i % step === 0 || i === n - 1) && (n - 1 - i >= step / 2 || i === n - 1)
+      && (s += `<text x="${px(i)}" y="${Hh - 12}" font-size="13" text-anchor="middle" fill="#c5cbd8">${dd(x.d)}</text>`));
+    const cw = (W - L - R) / Math.max(1, n - 1);
+    s += daily.map((x, i) => `<rect data-i="${i}" x="${px(i) - cw / 2}" y="${T}" width="${cw}" height="${Hh - T - B}" fill="transparent"/>`).join("");
+    s += `<line class="guide" y1="${T}" y2="${Hh - B}" stroke="#fff" opacity="0" stroke-width="1"/>`;
+    const el = $("trend"); el.className = "viz";
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${Hh}">${s}</svg><div class="legend"><span><i style="background:var(--red)"></i>daily on-time %</span><span><i style="background:#fff;opacity:.75"></i>average ${Math.round(avgPunct)}%</span></div>`;
+    const svg = el.querySelector("svg"), g = svg.querySelector(".guide");
+    svg.onmousemove = (e) => { const r = e.target.closest("[data-i]"); if (!r) { g.setAttribute("opacity", 0); return vtip(el, "", e); }
+      const x = daily[+r.dataset.i]; g.setAttribute("x1", px(+r.dataset.i)); g.setAttribute("x2", px(+r.dataset.i)); g.setAttribute("opacity", .35);
+      vtip(el, `<b>${dd(x.d)}</b><div class="r"><span>On time</span>${x.p}%</div><div class="r"><span>Avg final delay</span>${f1(x.avg)} min</div>`, e); };
+    svg.onmouseleave = (e) => { g.setAttribute("opacity", 0); vtip(el, "", e); }; }
 
   const hmax = Math.max(...H.hotspots.map((h) => h.gain), 1);
   $("hot").innerHTML = H.hotspots.map((h) => `<div style="margin-bottom:10px">
@@ -719,16 +734,28 @@ function renderInsights() {
         <span class="note">Recorded</span><div class="bar"><i style="width:${(100 * r.hist) / tmax}%;background:#fff"></i></div><b class="num">${sgn(r.hist)}</b>
       </div></div>`).join("");
 
-  { const b = H.band, W = 640, Hh = 190, L = 36, R = 12, T = 12, B = 30, n = b.length, ym = Math.ceil(Math.max(...b) / 2) * 2;
+  { const b = H.band, W = 520, Hh = 320, L = 54, R = 22, T = 30, B = 56, n = b.length, ym = Math.ceil(Math.max(...b) / 2) * 2;
     const px = (i) => L + (i / Math.max(1, n - 1)) * (W - L - R), py = (v) => T + (1 - v / ym) * (Hh - T - B);
-    let s = ""; for (let v = 0; v <= ym; v += ym / 4) s += `<line x1="${L}" x2="${W - R}" y1="${py(v)}" y2="${py(v)}" stroke="rgba(255,255,255,.07)"/><text x="${L - 6}" y="${py(v) + 4}" font-size="10" text-anchor="end" fill="#8e98b0">±${v.toFixed(0)}</text>`;
-    s += `<path d="M${px(0)},${py(0)} ${b.map((v, i) => `L${px(i)},${py(v)}`).join("")} L${px(n - 1)},${py(0)}Z" fill="rgba(226,35,63,.18)"/>`;
-    s += `<path d="${b.map((v, i) => `${i ? "L" : "M"}${px(i)},${py(v)}`).join("")}" fill="none" stroke="var(--red)" stroke-width="2.2"/>`;
-    [0, 4, 9, 19, n - 1].filter((i) => i < n).forEach((i) => (s += `<text x="${px(i)}" y="${Hh - 8}" font-size="10" text-anchor="middle" fill="#8e98b0">${i + 1}</text>`));
-    $("conf").innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" style="width:100%;height:auto">${s}</svg><p class="note" style="margin:4px 0 0">Stops ahead of the last reported stop → typical error in minutes. 1 stop ahead: ±${f1(b[0])}; 10 ahead: ±${f1(b[Math.min(9, n - 1)])}; ${n} ahead: ±${f1(b[n - 1])}.</p>`; }
+    let s = ""; for (let v = 0; v <= ym; v += ym / 4) s += `<line x1="${L}" x2="${W - R}" y1="${py(v)}" y2="${py(v)}" stroke="rgba(255,255,255,.12)"/><text x="${L - 8}" y="${py(v) + 5}" font-size="14" text-anchor="end" fill="#c5cbd8">±${+v.toFixed(1)}</text>`;
+    s += `<path d="M${px(0)},${py(0)} ${b.map((v, i) => `L${px(i)},${py(v)}`).join("")} L${px(n - 1)},${py(0)}Z" fill="rgba(226,35,63,.22)"/>`;
+    s += `<path d="${b.map((v, i) => `${i ? "L" : "M"}${px(i)},${py(v)}`).join("")}" fill="none" stroke="var(--red)" stroke-width="3" stroke-linejoin="round"/>`;
+    const marks = [0, 4, 9, 19, n - 1].filter((i, k, a) => i < n && a.indexOf(i) === k);
+    marks.forEach((i) => (s += `<circle cx="${px(i)}" cy="${py(b[i])}" r="5" fill="var(--red)" stroke="#fff" stroke-width="2"/>`
+      + `<text x="${px(i)}" y="${py(b[i]) - 12}" font-size="14" font-weight="700" text-anchor="${i === n - 1 ? "end" : i === 0 ? "start" : "middle"}" fill="#fff">±${f1(b[i])}</text>`
+      + `<text x="${px(i)}" y="${Hh - B + 20}" font-size="13" text-anchor="middle" fill="#c5cbd8">${i + 1}</text>`));
+    s += `<text x="${(L + W - R) / 2}" y="${Hh - 8}" font-size="13" text-anchor="middle" fill="#c5cbd8">stops ahead of the last reported stop</text>`;
+    const cw = (W - L - R) / Math.max(1, n - 1);
+    s += b.map((v, i) => `<rect data-i="${i}" x="${px(i) - cw / 2}" y="${T}" width="${cw}" height="${Hh - T - B}" fill="transparent"/>`).join("");
+    s += `<circle class="guide" r="5" fill="#fff" opacity="0"/>`;
+    const el = $("conf"); el.className = "viz";
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${Hh}">${s}</svg>`;
+    const svg = el.querySelector("svg"), g = svg.querySelector(".guide");
+    svg.onmousemove = (e) => { const r = e.target.closest("[data-i]"); if (!r) { g.setAttribute("opacity", 0); return vtip(el, "", e); }
+      const i = +r.dataset.i; g.setAttribute("cx", px(i)); g.setAttribute("cy", py(b[i])); g.setAttribute("opacity", 1);
+      vtip(el, `<b>${i + 1} stop${i ? "s" : ""} ahead</b><div class="r"><span>Typical error</span>±${f1(b[i])} min</div>`, e); };
+    svg.onmouseleave = (e) => { g.setAttribute("opacity", 0); vtip(el, "", e); }; }
 
   const rel = D.rel;
-  $("relhint").textContent = D.relNote;
   $("reltbl").innerHTML = `<tr><th>Service</th><th>Type</th><th>Runs</th><th>On time</th><th>Critical</th><th>Avg final delay</th><th>90% of runs within</th><th>Worst</th></tr>`
     + rel.map((r) => `<tr><td class="tno num">${esc(r.no)}</td><td><span class="chip type">${esc(r.type)}</span></td><td class="num">${r.n}</td>
       <td><div style="display:flex;align-items:center;gap:8px"><div class="bar" style="min-width:80px;flex:1"><i style="width:${r.ot}%;background:${r.ot >= 70 ? "var(--ok)" : r.ot >= 40 ? "var(--warn)" : "var(--crit)"}"></i></div><b class="num">${r.ot}%</b></div></td>
@@ -876,7 +903,6 @@ function ruleText() {
 }
 function renderSettings() {
   $("s-ontime").value = S.cfg.ontime; $("s-crit").value = S.cfg.crit; $("s-home").value = S.cfg.home;
-  $("s-rule").textContent = ruleText();
   const c = S.clock;
   document.querySelector(`input[name="c-mode"][value="${c.mode}"]`).checked = true;
   $("c-start").value = hm(c.start); $("c-speed").value = String(c.speed);
@@ -938,7 +964,6 @@ $("s-save").onclick = () => {
   const o = parseFloat($("s-ontime").value), c = parseFloat($("s-crit").value), m = $("s-msg");
   if (!(o >= 0) || !(c > o)) { m.className = "msg err"; m.textContent = "Critical must be greater than the on-time limit."; return; }
   S.cfg = { ontime: o, crit: c, home: $("s-home").value }; store.set("cfg", S.cfg);
-  $("s-rule").textContent = ruleText();
   m.className = "msg ok"; m.textContent = "Saved.";
 };
 $("pwform").onsubmit = async (e) => {
