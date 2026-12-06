@@ -79,7 +79,7 @@ function tick() {
   const f = nowF(), sec = Math.floor((f % 1) * 60), c = S.clock;
   $("clk").textContent = `${hm(f)}:${String(sec).padStart(2, "0")}`;
   const m = $("clkmode"); m.className = "live " + (c.mode === "demo" ? "demo" : "on");
-  m.innerHTML = c.mode === "demo" ? `<i></i>DEMO ×${c.speed}${c.paused ? " · PAUSED" : ""}` : "<i></i>LIVE";
+  m.innerHTML = c.mode === "demo" ? `<i></i>DEMO ×${c.speed}${c.paused ? " · PAUSED" : ""}` : "<i></i>";
   if (todayISO() !== S.date && S.date) { newDay(); return; }
   if (Math.floor(f) !== S.lastMin) { S.lastMin = Math.floor(f); onMinute(); }
 }
@@ -1034,12 +1034,17 @@ async function loadCredits() {
 /* =============================================================== init */
 (async function init() {
   S.date = todayISO();
-  /* every sign-in starts on the real (live) clock; reloading while signed in
-     keeps a demo that is running. The demo copy (traindelay) does the opposite. */
-  try {
-    if (localStorage.getItem("slrgat.signedin") === "1") { S.clock.mode = "live"; saveClock(); }
-    localStorage.removeItem("slrgat.signedin");
-  } catch { /* private mode */ }
+  /* every sign-in opens a fresh Demo clock at its start time (15:30, ×10
+     unless changed in Settings); Live is one click away in Settings.
+     Reloading while signed in keeps the current mode; a demo that never
+     started or has run past the evening services starts again. */
+  { const c = S.clock;
+    let fresh = false;
+    try { fresh = localStorage.getItem("slrgat.signedin") === "1"; localStorage.removeItem("slrgat.signedin"); } catch { /* private mode */ }
+    if (fresh) Object.assign(c, { mode: "demo", paused: false });
+    if (c.mode === "demo" && (fresh || (!c.paused && (!c.t0 || nowF() >= 21 * 60)))) {
+      Object.assign(c, { at: c.start, t0: Date.now() }); saveClock();
+    } }
   tick(); setInterval(tick, 1000);
   api("/api/auth/me").then((m) => {
     S.me = m; $("whoami").textContent = "· " + (m.name || m.user);
